@@ -37,8 +37,9 @@ proc jobs_args {raw} {
         dict set a $k $v
     }
     set p [dict get $a posted]
-    if {$p ne "" && ![dict exists $::JOBS_POSTED $p]} {
-        error "posted must be one of: [dict keys $::JOBS_POSTED]"
+    if {$p ne "" && ![dict exists $::JOBS_POSTED $p]
+        && [catch {clock scan $p -format %Y-%m-%d}]} {
+        error "posted must be one of: [dict keys $::JOBS_POSTED], or a date YYYY-MM-DD"
     }
     foreach w [dict get $a workplace] {
         if {![dict exists $::JOBS_WORKPLACE $w]} {
@@ -68,8 +69,12 @@ proc jobs_url {a start} {
     foreach k {keywords location geoId} {
         if {[dict get $a $k] ne ""} { lappend pairs "$k=[url_qcomp [dict get $a $k]]" }
     }
-    if {[dict get $a posted] ne ""} {
-        lappend pairs "f_TPR=[dict get $::JOBS_POSTED [dict get $a posted]]"
+    set p [dict get $a posted]
+    if {[dict exists $::JOBS_POSTED $p]} {
+        lappend pairs "f_TPR=[dict get $::JOBS_POSTED $p]"
+    } elseif {$p ne ""} {
+        # LinkedIn's window is seconds back from now; a date counts from its midnight here.
+        lappend pairs "f_TPR=r[expr {[clock seconds] - [clock scan $p -format %Y-%m-%d]}]"
     }
     set wt {}
     foreach w [dict get $a workplace] { lappend wt [dict get $::JOBS_WORKPLACE $w] }
@@ -143,24 +148,27 @@ proc job_json {j} {
 }
 
 # Page from `start` until a page brings no new job or maxPages is spent.
+# `stopped` tells the caller why: `empty` (a page brought no new job: the list
+# ran out, or LinkedIn serves no further for this search), `maxPages`,
+# `refused` (LinkedIn answered an error in place of a page) or `login_wall`.
 proc run_jobs {a} {
     set seen [dict create]
     set rows {}
     set start [dict get $a start]
     set pages 0
     set more 0
+    set stopped empty
+    set detail ""
     while {1} {
-        if {$pages >= [dict get $a maxPages]} { set more 1; break }
-        # An error in place of a page, as LinkedIn gives at the end of what it
-        # serves for one search, ends the read with the jobs already in hand.
+        if {$pages >= [dict get $a maxPages]} { set more 1; set stopped maxPages; break }
         if {[catch {nav [jobs_url $a $start] --wait 2} err]} {
             if {$pages == 0} { error $err }
             log "start=$start $err"
-            set more 1; break
+            set more 1; set stopped refused; set detail $err; break
         }
         if {[dict get [state] terminal] ne ""} {
             if {$pages == 0} { error "login_wall: terminal state '[dict get [state] terminal]'" }
-            set more 1; break
+            set more 1; set stopped login_wall; break
         }
         incr pages
         set cards [parse_job_cards [dump]]
@@ -187,6 +195,8 @@ proc run_jobs {a} {
             posted    [j_strornull [dict get $a posted]] \
             workplace [json::write array {*}$wp]] \
         pages   $pages \
+        stopped [j_str $stopped] \
+        stopDetail [j_strornull $detail] \
         count   [llength $rows] \
         results [json::write array {*}$rows]]
     set cursor [expr {$more ? $start : ""}]
