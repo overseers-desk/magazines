@@ -55,10 +55,12 @@ browser-serialiser otter.ai/otter-cdp trash <otid>
 ```
 
 Moves the recording to Otter Trash, recoverable from the web UI for ~30 days.
-**There is deliberately no hard-delete subcommand.** Otter's permanent-delete
-endpoints bypass Trash and are unrecoverable; on 2026-05-13 a real recording was
-lost that way. Permanently delete only from the Otter web UI, where the
-consequence is explicit.
+
+There is no trash recover subcommand, users are adviced to go to
+https://otter.ai/deleted-notes to recover trashed items if needed.  **There is
+deliberately no hard-delete subcommand.** Otter's permanent-delete endpoints
+bypass Trash and are unrecoverable. Permanently delete only from the Otter web
+UI, where the consequence is explicit.
 
 ### 4. Fetch a transcript
 
