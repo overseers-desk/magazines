@@ -152,6 +152,14 @@ Runs signed out against the guest list the public jobs page pages through, which
 
 `result` is `{query, pages, stopped, stopDetail, count, results}`; each result carries `job_id`, `url`, `title`, `company`, `company_url`, `location`, `posted` (as LinkedIn words it), `posted_date` (`YYYY-MM-DD`) and `flags` (card badges such as "Be an early applicant", "Actively Hiring"). The list states no total, so `count` is the distinct jobs read; `hasMore` (in the envelope beside `result`) is true when reading stopped before the list ran out (`maxPages` spent, or a login wall or rate limit mid-run), and `cursor` is then the offset to resume at. `stopped` says why reading ended: `maxPages`, `login_wall`, `refused` (LinkedIn answered an error in place of a page, given in `stopDetail`), or `empty`, a page with no new job. LinkedIn documents up to 1,000 results for a job search ([help](https://www.linkedin.com/help/linkedin/answer/154)); this signed-out list served fewer and varied, past offset 500 for a US `AI` search on 2026-12-13 and exactly 250 for each of three searches on 2026-12-14, and 1,000 on 2026-12-20. Past what it serves it answers an empty page, the same as a list that ran out, and the jobs it serves are a relevance-ranked selection: broad US searches that ended by themselves still missed postings LinkedIn held. A `count` near the day's ceiling means an incomplete list, to be narrowed (by date, place or title) rather than read further. A card carries no salary, work mode or closed marker: read the posting with `pub-parse-job` for the salary and `closed`.
 
+### Search jobs signed in
+
+```bash
+browser-serialiser linkedin.com/auth-search-jobs '{"keywords":"AI","geoId":"90000084","posted":"month","maxPages":40}'
+```
+
+Reads the signed-in jobs page through the account, 25 jobs a page. Keys: `keywords`, `geoId` (LinkedIn's numeric place id; the page drops a free-text place, so `location` is refused), `posted` (as above), `sort` (`relevance` or `date`), `start` and `maxPages` (required). `result` is `{query, pages, stopped, count, results}`; each result carries `job_id`, `url`, `title`, `company`, `location` (with its work mode, e.g. "San Francisco, CA (Hybrid)"), `salary` when the card states one, and `posted` as LinkedIn words it. The page states "99+ results", never a total. It served 999 jobs for `AI` in the San Francisco Bay Area over a month, and the guest list 1,000 for the same search, of which 197 were in both (2026-12-20): each is a different selection from a larger pool, in unrelated orders, so neither one search covers that pool.
+
 ## 2b. Read a member's Contact info
 
 ```bash
