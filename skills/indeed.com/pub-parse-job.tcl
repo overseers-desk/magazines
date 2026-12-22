@@ -112,7 +112,7 @@ proc run_parse {arg} {
     lassign [post_target $arg] site jk
     nav "https://$site/viewjob?jk=$jk" --wait 2
     if {[dict get [state] terminal] ne ""} {
-        error "login_wall: Indeed walled the posting: terminal state '[dict get [state] terminal]'"
+        error "Indeed walled the posting: terminal state '[dict get [state] terminal]'"
     }
     set p [indeed_wait $::POST_JS "posting $jk"]
     switch -- [dict get $p page] {

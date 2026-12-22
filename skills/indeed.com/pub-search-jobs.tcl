@@ -191,7 +191,7 @@ proc run_search {a} {
             set more 1; set stopped $err; break
         }
         if {[dict get [state] terminal] ne ""} {
-            if {$pages == 0} { error "login_wall: Indeed walled the search: terminal state '[dict get [state] terminal]'" }
+            if {$pages == 0} { error "Indeed walled the search: terminal state '[dict get [state] terminal]'" }
             set more 1; set stopped "terminal state '[dict get [state] terminal]'"; break
         }
         if {[catch {indeed_wait $::SEARCH_JS "search page start=$start"} pg]} {
