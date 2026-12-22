@@ -167,7 +167,7 @@ proc run_jobs {a} {
             set more 1; set stopped refused; set detail $err; break
         }
         if {[dict get [state] terminal] ne ""} {
-            if {$pages == 0} { error "login_wall: terminal state '[dict get [state] terminal]'" }
+            if {$pages == 0} { error "LinkedIn walled the search: terminal state '[dict get [state] terminal]'" }
             set more 1; set stopped login_wall; break
         }
         incr pages

@@ -298,12 +298,12 @@ proc serialiser_run {skillArgs} {
         return
     }
     if {[dict get [state] terminal] ne ""} {
-        emit [envelope_fault "login_wall: terminal state '[dict get [state] terminal]'. Run linkedin.com/login first."]
+        emit [envelope_fault "LinkedIn walled job $jobId: terminal state '[dict get [state] terminal]'"]
         return
     }
     set report [render_job [dump] $jobId $view]
     if {$report eq "@@LOGIN@@"} {
-        emit [envelope_fault "login_wall: LinkedIn session expired. Run linkedin.com/login first."]
+        emit [envelope_fault "login_wall: LinkedIn served a sign-in page in place of job $jobId"]
         return
     }
     emit [envelope_ok [dict create result [json::write string $report]]]
@@ -324,7 +324,7 @@ if {[info exists argv0] && [file tail [info script]] eq [file tail $argv0]} {
     set jobId [expr {[llength $argv] > 1 ? [lindex $argv 1] : "unknown"}]
     set report [render_job $html $jobId "https://www.linkedin.com/jobs/view/$jobId/"]
     if {$report eq "@@LOGIN@@"} {
-        puts "ERROR: LinkedIn session expired or sign-in wall."
+        puts "ERROR: the page is a LinkedIn sign-in page."
         exit 1
     }
     puts $report
