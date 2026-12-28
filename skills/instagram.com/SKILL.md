@@ -4,9 +4,11 @@ description: "Find Instagram accounts by name; read profiles, posts and reels wi
 argument-hint: <name, handle, or search terms>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Execution model
 
-Spawn a **Sonnet subagent** to run the workflow. Each script runs under the **serialised-browsing** harness: `browser-serialiser` loads the skill into a policed safe interpreter and drives the browser through the command surface (no raw CDP, anti-ban pacing enforced). Invoke by reference, `browser-serialiser instagram.com/<script> <args>`; the subagent need not paste scripts inline. See the serialised-browsing skill for the command surface.
+Spawn a **subagent** (Sonnet in Claude Code) to run the workflow. Each script runs under the **serialised-browsing** harness: `browser-serialiser` loads the skill into a policed safe interpreter and drives the browser through the command surface (no raw CDP, anti-ban pacing enforced). Invoke by reference, `browser-serialiser instagram.com/<script> <args>`; the subagent need not paste scripts inline. See the serialised-browsing skill for the command surface.
 
 ## Prerequisites
 

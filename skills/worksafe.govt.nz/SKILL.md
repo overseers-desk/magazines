@@ -5,6 +5,8 @@ allowed-tools: Bash
 argument-hint: <activity term, e.g. horse>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # WorkSafe NZ Adventure Activities register
 
 Every commercial adventure activity operator in New Zealand must be registered here before it can trade, so the register is the authoritative list of who operates an activity, not a directory anyone can join. Public, no login.

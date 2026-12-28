@@ -5,6 +5,8 @@ argument-hint: <origin> <dest> <date YYYY-MM-DD> [--return YYYY-MM-DD] [--adults
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # xiamenair.com
 
 Xiamen Airlines' booking site prices flights through an open API at

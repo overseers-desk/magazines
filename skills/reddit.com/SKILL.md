@@ -4,6 +4,8 @@ description: "search Reddit, read a post with its comment tree, return whole dis
 argument-hint: <search terms, a reddit post URL, or a request for saved items>
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file. Run `bin/browser-serialiser` there by absolute path.
+
 ## Why this skill exists
 
 WebFetch hard-refuses reddit.com ("Claude Code is unable to fetch from www.reddit.com"), so the only path to Reddit content is the serialiser's browser. Reddit's rendered pages can be machine-translated into the account's language, which corrupts verbatim quote capture; its `.json` endpoints carry original-language text and parse cleanly, so every post and comment this skill prints comes from `.json`.
@@ -12,7 +14,7 @@ Not every `.json` endpoint is served. As of 2026-12-03 Reddit answers its listin
 
 ## Execution model
 
-Spawn a **Sonnet subagent** to run the workflow. A busy thread can be a few hundred KB. The search, discussion and saved paths (§1, §3, §4) run under the policed serialiser as `serialised-browsing` skills, invoked by reference (`browser-serialiser reddit.com/<script> …`); the serialiser owns the browser. §2 is a two-step path: it fetches one thread's `.json` with `browser-serialiser --dump` (the serialiser's one-shot render mode) and parses the file with `${CLAUDE_PLUGIN_ROOT}/skills/reddit.com/reddit.tcl`. Keep raw dumps out of the main session.
+Spawn a **subagent** (Sonnet in Claude Code) to run the workflow. A busy thread can be a few hundred KB. The search, discussion and saved paths (§1, §3, §4) run under the policed serialiser as `serialised-browsing` skills, invoked by reference (`browser-serialiser reddit.com/<script> …`); the serialiser owns the browser. §2 is a two-step path: it fetches one thread's `.json` with `browser-serialiser --dump` (the serialiser's one-shot render mode) and parses the file with `${CLAUDE_PLUGIN_ROOT}/skills/reddit.com/reddit.tcl`. Keep raw dumps out of the main session.
 
 A Reddit search hit is always a **post** (submission, kind `t3`); there is no comment-level search. A post's `comments/<id>.json` endpoint returns the post body and the comment tree together, so "go to the post" and "go to the comments" are a single fetch. §3 searches and reads each hit in one browser session and is what you usually want for gathering discussions.
 

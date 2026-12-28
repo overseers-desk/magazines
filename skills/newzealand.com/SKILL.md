@@ -4,6 +4,8 @@ description: "Horse riding operators listed on New Zealand's official tourism si
 allowed-tools: Bash
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # newzealand.com horse riding
 
 Tourism New Zealand's own operator listing for horse riding. Public, no login.

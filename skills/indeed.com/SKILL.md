@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <a JSON search, or an https://<country>.indeed.com/viewjob?jk=<jk> URL>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Indeed jobs
 
 Both actions run signed out through `browser-serialiser`, which drives Chromium. Each reads the JSON the page renders from: a search page's job-card model, a posting page's `viewJobClientSideModel`. Every country site renders the same model, with the labels in the site's language (tested on es, uk and www).

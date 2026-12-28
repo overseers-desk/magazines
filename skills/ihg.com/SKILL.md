@@ -4,6 +4,8 @@ description: "Anonymous hotel availability, pricing and search; plus logged-in I
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # IHG Hotel Search
 
 The anonymous capabilities below need no login (pure curl against the public

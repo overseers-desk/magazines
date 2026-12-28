@@ -4,6 +4,8 @@ description: "Vistaprint Australia flyer prices in AUD: the full quantity ladder
 allowed-tools: Bash
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file. Run `bin/browser-serialiser` there by absolute path.
+
 # Vistaprint Australia
 
 Flyer prices on vistaprint.com.au are quoted by a React configurator whose quantity tiles stay `po-tile--loading` in a plain DOM dump. They do not have to be read off the page: the configurator's own price service answers an anonymous GET. No browser, no cookie, no token, no `pricingContext`, and no `browser-serialiser`.

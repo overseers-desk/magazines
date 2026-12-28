@@ -725,8 +725,8 @@ proc die_no_session {site kind} {
 # returned as a delegated error (we do NOT silently re-launch our own Chromium and
 # contend with the overseer for the shared profile). POST /run carries the skill ref,
 # the skill handed in as same-machine absolute paths - skillPath (our own resolved
-# body) and libDir (skills/lib, a committed symlink to ../lib; the runner derives
-# the serialiser root two levels above libDir, so the shape matters),
+# body) and libDir (lib/. keeps the runner’s two dirname calls valid even
+# in installations that omit the skills/lib symlink),
 # its args as a JSON array string, and the caller ID as clientId - the rotation key the
 # overseer fairly queues us by, and its presence is what opts us into the streamed
 # reply: progress/heartbeat frames while we queue and run, then the terminal
@@ -745,7 +745,7 @@ proc serialiser_delegate {skillRef skillArgs} {
     set port [overseer_port]
     set argsJson [args_to_json $skillArgs]
     if {[catch {serialiser::resolveSkill $skillRef} skillPath]} { die 64 $skillPath }
-    set libDir [file join $::Root skills lib]
+    set libDir [file join $::Root lib .]
     set body "{\"skillRef\":[json::write string $skillRef],\"skillPath\":[json::write string $skillPath],\"libDir\":[json::write string $libDir],\"argsJson\":[json::write string $argsJson],\"clientId\":[json::write string [serialiser_client_id]]}"
     set bodyBytes [encoding convertto utf-8 $body]
     if {[catch {socket 127.0.0.1 $port} sock]} { die 65 "overseer /run connect failed: $sock" }
@@ -814,7 +814,7 @@ proc dump_delegate {url timeoutSecs host} {
     if {![overseer_up]} { return [dict create delegated 0] }
     package require http
     set port [overseer_port]
-    set libDir [file join $::Root skills lib]
+    set libDir [file join $::Root lib .]
     set body "{\"url\":[json::write string $url],\"host\":[json::write string $host],\"libDir\":[json::write string $libDir],\"timeoutMs\":[expr {$timeoutSecs * 1000}],\"clientId\":[json::write string [serialiser_client_id]]}"
     set bodyBytes [encoding convertto utf-8 $body]
     set tmo [expr {3600000 + $timeoutSecs * 1000 + 10000}]

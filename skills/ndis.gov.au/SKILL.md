@@ -4,6 +4,8 @@ description: "Australia's official NDIS provider register: search registered dis
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # NDIS provider register
 
 Australia's official "Find a registered NDIS provider" register. Public, no login. The same register backs both ndis.gov.au's Provider Finder and the NDIS Quality and Safeguards Commission's "Find a registered provider" page.

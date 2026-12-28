@@ -4,6 +4,8 @@ description: "find hotel properties near a destination, lookup by property code;
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # marriott.com
 
 Marriott's public site is served behind Akamai and calls an Apollo GraphQL backend at `POST https://www.marriott.com/mi/query/<operationName>`. The backend refuses any operation whose name + signature (sha256) pair is not pre-registered. Registered operations accessible without a session are listed below; each has a signature that must be sent in the `graphql-operation-signature` request header.

@@ -4,6 +4,8 @@ description: "Officeworks printing prices: flyer and document-print quantity lad
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # Officeworks Print + Create pricing
 
 Officeworks sells print as many products, each with its own price schedule, at `/print-copy/p/<slug>`. This skill reads the ladder a product's price grid shows, for a chosen size, paper stock, siding and colour. It was built and verified against **Flyers** (`flyers-pcdhflcp`) and **Document Prints** (`document-prints-pcdhdpcp`); any other Print + Create slug can be passed through and works where its `pricingType` is one of the composition rules below.

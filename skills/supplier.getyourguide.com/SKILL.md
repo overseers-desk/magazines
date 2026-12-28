@@ -4,6 +4,8 @@ description: "GetYourGuide (GYG) supplier dashboard: tour/activity listings, pro
 allowed-tools: Bash, Read, Write
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # GetYourGuide Supplier Portal
 
 ## Prerequisites

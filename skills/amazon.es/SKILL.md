@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <a JSON search with maxPages, or an ASIN or amazon.es product URL>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Amazon.es products
 
 Both actions read www.amazon.es signed out, through `browser-serialiser`. Each reads the rendered page by Amazon's own element handles (`data-cy`, `data-component-type`, element ids, `data-csa-c-*` attributes), not by its Spanish wording. Shown text (a delivery line, an availability line) is passed through as the site words it.

@@ -5,6 +5,8 @@ argument-hint: <origin> <dest> <date YYYY-MM-DD> [--return YYYY-MM-DD] [--adults
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # beatthatflight.com.au
 
 Flight search answering the shape in `FLIGHT-SEARCH.md`. This is a metasearch,

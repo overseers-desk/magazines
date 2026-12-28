@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757)](https://claude.com/claude-code)
 
-Claude Code skills for unattended web work: read and act on your logged-in sites, return structured tables and source-cited dossiers, from a terminal, a server, or a schedule.
+Codex and Claude Code skills for unattended web work: read and act on your logged-in sites, return structured tables and source-cited dossiers, from a terminal, a server, or a schedule.
 
-magazines is a Claude Code plugin whose skills drive your own Chromium, with your own logged-in sessions, or talk to a site's API with your credentials. No password leaves your machine, because none is typed anywhere new. Claude invokes a skill automatically when a request matches its description, so you rarely type the name.
+magazines is a plugin whose skills drive your own Chromium, with your own logged-in sessions, or talk to a site's API with your credentials. No password leaves your machine, because none is typed anywhere new. Your agent invokes a skill automatically when a request matches its description, so you rarely type the name.
 
 ## The moments it exists for
 
@@ -23,9 +23,20 @@ You sign in to a site once in your own Chromium browser, the ordinary way, then 
 - **Travel and award search:** Qantas Classic Rewards, RENFE, Interline cruises, IHG, Marriott, Premier Inn, Flightnetwork.
 - **Slash commands (typed, `/magazines:<name>`):** `build-dossier` and `find-person` run the site skills and compile a source-cited brief; `knowledge-capture` turns recorded meetings into corrected, searchable transcripts in your own repo; `serpapi` runs Google Flights, Search, Maps, and Hotels lookups.
 
-Skills are namespaced `magazines:<skill>` (e.g. `magazines:linkedin-com`) and Claude invokes them automatically; the commands you type yourself, as `/magazines:<command>`.
+In Claude Code, skills are namespaced `magazines:<skill>` (e.g. `magazines:linkedin`) and Your agent invokes them automatically; the commands you type yourself, as `/magazines:<command>`.
 
 ## Install
+
+In Codex, install from the marketplace and start a fresh session.
+
+```sh
+codex plugin marketplace add overseers-desk/overseers-desk
+codex plugin add magazines@overseers-desk
+```
+
+Use the Codex `$` picker for site skills and workflows such as `find-person`. Review the plugin hooks with `/hooks` to enable the shell check for SerpApi. Hosted web requests are outside this check.
+
+In Claude Code
 
 ```sh
 claude plugin marketplace add overseers-desk/overseers-desk
@@ -43,7 +54,7 @@ claude --plugin-dir /path/to/magazines
 - **Chromium.** The browser skills drive a real Chromium (or a Chrome-compatible browser) against your own profile. Install it from your OS package manager or from chromium.org. Sign in to the sites you want a skill to reach, then close Chromium before invoking one.
 - **Credentials.** Site skills read `~/.config/magazines/config.ini` (or `$XDG_CONFIG_HOME/magazines/config.ini` when that is set). Copy the top-level `config.ini.example` there and fill in the keys each skill's SKILL.md lists under `Prerequisites`.
 - **Tcl 9+.** The `browser-serialiser` harness and the browser skills' scripts run on `tclsh` 9 or newer; 8.x is not supported. macOS: `brew install tcl-tk`. Linux: install your distribution's Tcl 9 package.
-- **Browser harness.** Browser-driving skills run under `browser-serialiser`, shipped in `bin/` and placed on `PATH` while the plugin is enabled. It launches the user's logged-in Chromium against the real user-data-dir and locks it while running, so close your everyday Chromium before invoking a browser skill. macOS needs `flock` and `gtimeout`: `brew install util-linux coreutils` (Linux ships both).
+- **Browser harness.** Browser-driving skills run under `browser-serialiser`, shipped in `bin/` and called by its installed path in Codex. It launches the user's logged-in Chromium against the real user-data-dir and locks it while running, so close your everyday Chromium before invoking a browser skill. macOS needs `flock` and `gtimeout`: `brew install util-linux coreutils` (Linux ships both).
 - **Logged-in sessions.** Browser skills expect an existing signed-in Chromium session for the target site. If a fetch returns a sign-in page, the session has expired; log in and retry.
 
 The serialised-browsing command documents the harness, its [policed command surface](COMMAND-SURFACE.md) (the contract a new browser skill is written against), and the `--dump`/`--pdf` render modes.

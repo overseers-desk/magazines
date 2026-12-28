@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <a JSON search with maxPages, or an infojobs.net/<city>/<slug>/of-i<code> URL>
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file. Run `bin/browser-serialiser` there by absolute path.
+
 # InfoJobs (Spain) jobs
 
 Both actions read infojobs.net signed out, through `browser-serialiser`. Each page the site serves carries its data inline (`window.__INITIAL_PROPS__`), and the actions read that, not the rendered cards.

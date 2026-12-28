@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <a JSON search with maxPages, or a himalayas.app/companies/<company>/jobs/<slug> URL>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Himalayas remote jobs
 
 Both actions read the site's documented JSON API (https://himalayas.app/docs/remote-jobs-api), signed out, through `browser-serialiser`. The posting pages themselves are not read.

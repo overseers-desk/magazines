@@ -4,6 +4,8 @@ description: "Classic Reward flight availability (point cost, taxes, seats, airc
 argument-hint: <origin> <destination> <date> [stops]   |   points
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Prerequisites
 
 Feature 1 (Classic Reward search) requires no login. Feature 2 (points balance) requires credentials.

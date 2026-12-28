@@ -5,6 +5,8 @@ allowed-tools: Bash
 argument-hint: <province> <procedure> <nie> <full name> <nationality> [any|each|<office>]
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Cita Previa Extranjería
 
 The booking site of the Policía Nacional and the Oficinas de Extranjería. Appointments are released sporadically, and most of the time every office in a province answers that none are available, so the question this answers is whether any is on offer at this moment, at any office or office by office. Public, no login; the site asks for the applicant's identity before it answers.

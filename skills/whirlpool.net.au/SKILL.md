@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <search terms, or a forums.whirlpool.net.au/archive/<id> URL>
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file. Run `bin/browser-serialiser` there by absolute path.
+
 ## Why this skill exists
 
 Whirlpool (forums.whirlpool.net.au) is the densest Australian source of

@@ -5,6 +5,8 @@ argument-hint: <origin> <dest> <date YYYY-MM-DD> [--return YYYY-MM-DD] [--adults
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # kiwi.com
 
 Kiwi's own front end reads a public GraphQL endpoint,

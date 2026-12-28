@@ -4,6 +4,8 @@ description: "Accredited riding centres from the JustGo Coach and Club Finder, t
 allowed-tools: Bash
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # JustGo Coach and Club Finder
 
 Pony Club Australia's "Find An Accredited Riding Centre" page is an embedded JustGo weblet, so the centres are JustGo's data served from a JustGo origin. Public, no login.

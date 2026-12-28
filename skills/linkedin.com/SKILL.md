@@ -4,9 +4,11 @@ description: "search people, and search inside named members' connections, read 
 argument-hint: <name, URL, or search terms>
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file. Run `bin/browser-serialiser` there by absolute path.
+
 ## Execution model
 
-This workflow produces large DOM outputs (1-20MB per page). Spawn a **Sonnet subagent** to execute it so the main conversation context is not consumed. Tell the subagent to use the scripts in `${CLAUDE_PLUGIN_ROOT}/skills/linkedin.com/` — do not paste scripts inline.
+This workflow produces large DOM outputs (1-20MB per page). Spawn a **subagent** (Sonnet in Claude Code) to execute it so the main conversation context is not consumed. Tell the subagent to use the scripts in `${CLAUDE_PLUGIN_ROOT}/skills/linkedin.com/` — do not paste scripts inline.
 
 Every request to linkedin.com, guest pages included, runs through `browser-serialiser`, which owns the browser and exposes a policed command surface (the skill drives `nav`/`dump`/`type`/`click` verbs, never a raw socket). Runs are paced: by the serialiser standalone, by the overseer when it takes the run. Curl requests made around the serialiser drew HTTP 429 by the seventh call. The skill is named by a reference relative to `skills/`, without the `.tcl` suffix: `linkedin.com/auth-parse-profile`, `linkedin.com/auth-send-invite`, and so on. See `serialised-browsing` for the surface contract.
 

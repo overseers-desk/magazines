@@ -5,6 +5,8 @@ argument-hint: <list [--product STAYS|EXPERIENCES] | reservations [--filter past
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Execution model
 
 Spawn a **subagent** to run the skill through `browser-serialiser`, as each invocation drives a browser session (~15s overhead). The serialiser resolves the skill by reference (`airbnb.com/airbnb-cdp`) in the trusted skill tree and runs it inside the policed safe interp; the skill drives the harness verbs (it does not open its own browser or CDP socket).

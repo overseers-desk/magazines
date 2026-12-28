@@ -4,6 +4,8 @@ description: "Travel-document PDF from a Flightnetwork booking-confirmation emai
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Flightnetwork Travel Document
 
 Flightnetwork's booking-confirmation email does not contain a travel-document PDF. The clean document is served from `au.flightnetwork.com/order-ntd-generate-ref/<TOKEN>`, where the token comes from any etraveli redirect link in the email.

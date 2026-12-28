@@ -5,6 +5,8 @@ argument-hint: <whoami | notifications | chats | schedule | meetings | side-even
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # Slush platform (platform.slush.org)
 
 The signed-in attendee's Slush account over the platform's own JSON API, no browser. Every action reads, except `auth-register`, which signs the account up for a side event. The platform rate-limits sign-ins, so a run reuses the session token the last sign-in stored in `~/.cache/magazines/slush.org.json` (readable only by the user). A token lives 15 minutes, and the run signs in again when the saved one has under two minutes left or the platform refuses it; deleting that file forces a fresh sign-in.

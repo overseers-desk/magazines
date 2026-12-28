@@ -5,6 +5,8 @@ argument-hint: <list | rename | trash | fetch>
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Execution model
 
 The subcommands run under the serialised-browsing harness: `browser-serialiser`

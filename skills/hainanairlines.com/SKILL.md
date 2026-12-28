@@ -4,6 +4,8 @@ description: "Hainan Airlines (HU) fares and flight availability by route and da
 argument-hint: <origin> <dest> <date YYYY-MM-DD> [--return YYYY-MM-DD] [--adults N] [--children N] [--json]
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Prerequisites
 
 - `[browser] user_agent` in `$HOME/.config/magazines/config.ini` (serialised-browsing skill).

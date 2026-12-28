@@ -4,6 +4,8 @@ description: "download videos from deviation pages (single/multi-file) given a /
 argument-hint: <deviantart.com deviation URL> [destination directory]
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## How it works
 
 DeviantArt video deviations embed direct MP4 URLs inside the rendered DOM. A headless browser dump per file is sufficient — no API key, no login required for public deviations.

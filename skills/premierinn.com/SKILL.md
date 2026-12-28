@@ -4,6 +4,8 @@ description: "Premier Inn (Whitbread) hotel room availability, live nightly pric
 allowed-tools: Bash, Read
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 # Premier Inn
 
 The booking SPA at premierinn.com calls an open GraphQL endpoint at `POST https://api.premierinn.com/graphql`. Named queries execute anonymously via curl; no API key, no cookies. Introspection is off (server returns `INTROSPECTION_DISABLED`; the Akamai WAF additionally 403s any body containing `__schema`), so the queries below were extracted from the site's webpack bundles and verified live.

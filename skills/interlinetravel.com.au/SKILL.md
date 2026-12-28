@@ -4,6 +4,8 @@ description: "Interline Travel cruise deals at industry staff rates on interline
 allowed-tools: Bash, Read
 ---
 
+In Codex, resolve `${CLAUDE_PLUGIN_ROOT}` two directories above this file.
+
 # Interline Travel Cruise Search
 
 ## Prerequisites

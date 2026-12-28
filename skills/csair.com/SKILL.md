@@ -4,6 +4,8 @@ description: "China Southern (CZ) fares and itinerary availability by route and 
 argument-hint: <origin> <dest> <date YYYY-MM-DD> [--adults N] [--children N] [--infants N] [--currency CCC] [--json]
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 ## Prerequisites
 
 - `[browser] user_agent` in `$HOME/.config/magazines/config.ini` (serialised-browsing skill).

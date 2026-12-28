@@ -5,6 +5,8 @@ allowed-tools: Bash, Read
 argument-hint: <topic-slug | article-path>
 ---
 
+In Codex, run `../../bin/browser-serialiser` relative to this SKILL.md, using its absolute path.
+
 The Economist serves a subscribe wall to logged-out fetches; a logged-in
 subscriber session renders the full article. Each page embeds its data in a
 `__NEXT_DATA__` JSON blob, so these drivers parse that rather than the markup.

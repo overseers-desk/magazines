@@ -1,0 +1,4 @@
+{
+  "name": "magazines",
+  "skills": ["./skills", "./codex-skills"]
+}
