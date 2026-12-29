@@ -250,18 +250,19 @@ proc icp::run {province procedure nie name nationality office} {
     dwell 1
     icp::trap_alerts
     icp::press "#btnEnviar" "the applicant form's Aceptar"
-    icp::await {/acValidarEntrada/.test(location.pathname)&&document.getElementById("btnEnviar")?1:0} 12
+    icp::await {/acValidarEntrada/.test(location.pathname)&&(document.getElementById("btnEnviar")||/no hay citas disponibles/.test(document.body.innerText))?1:0} 12
     if {![string match *acValidarEntrada* [icp::here]]} {
         error "the site did not accept the applicant: [icp::alerts] [string range [icp::step text {document.body.innerText}] 0 300]"
     }
 
-    # "Solicitar Cita". The page after it is the answer. Its button has been
-    # seen missing from this page once (La Línea, 2026-12-12 02:24 CET, an
-    # hour after a run had stopped mid-booking); the fault keeps the page's
-    # words so the reason can be read.
-    icp::trap_alerts
-    icp::press "#btnEnviar" "Solicitar Cita"
-    icp::await {!/acValidarEntrada/.test(location.pathname)&&document.querySelector("#btnSubmit,select,input\[type=radio\]")?1:0} 15
+    # "Solicitar Cita". The page after it is the answer, except that this page
+    # sometimes says there are no appointments itself, in place of the button.
+    set answered [icp::step answered {!document.getElementById("btnEnviar")&&/no hay citas disponibles/.test(document.body.innerText)?1:0}]
+    if {!$answered} {
+        icp::trap_alerts
+        icp::press "#btnEnviar" "Solicitar Cita"
+        icp::await {!/acValidarEntrada/.test(location.pathname)&&document.querySelector("#btnSubmit,select,input\[type=radio\]")?1:0} 15
+    }
     set page [icp::here]
     set answer [icp::step answer {(function(){
         var main=document.querySelector("#mainWindow, .mf-main--content, main")||document.body;
@@ -276,7 +277,7 @@ proc icp::run {province procedure nie name nationality office} {
         return JSON.stringify({text:t.slice(0,3000),lists:lists,radios:radios});
     })()}]
     set none [string match "*no hay citas disponibles*" $answer]
-    if {[string match *acValidarEntrada* $page]} {
+    if {!$answered && [string match *acValidarEntrada* $page]} {
         error "Solicitar Cita left the page where it was: [icp::alerts]"
     }
     # Only the "none" page has been seen (2026-12-10). A page carrying a
