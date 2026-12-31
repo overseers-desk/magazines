@@ -24,9 +24,9 @@ if {![llength [info commands envelope_ok]]} {
 
 source [file join [file dirname [info script]] ig-html.tcl]
 
-# A correct JSON string escaper (tcllib json::write string does not escape control
-# chars, and bios carry literal newlines): ", \, the C0 set, and non-BMP as a
-# UTF-16 surrogate pair so the output stays pure ASCII.
+# A JSON string in pure ASCII, non-BMP characters as a UTF-16 surrogate pair, so no
+# channel's encoding can spoil it. tcllib's json::write string escapes the control
+# characters too; it leaves the rest as they are.
 proc jq {s} {
     set out "\""
     foreach ch [split $s ""] {

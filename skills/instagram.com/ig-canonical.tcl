@@ -175,9 +175,11 @@ proc iso_to_mysql {iso} {
 }
 
 # --- JSON value emitters (build output with explicit shapes, never guessing) ---
-# A correct JSON string escaper: tcllib's json::write string does NOT escape
-# control characters, and DM text / bios carry literal newlines, so we escape
-# them ourselves (", \, the C0 control set, and the short forms).
+# A JSON string in pure ASCII: every character past "~" goes out as a \u escape,
+# one outside the BMP as a surrogate pair, so no channel's encoding can spoil it.
+# That is its whole difference from tcllib's json::write string, which leaves such
+# characters as they are and escapes quotes, backslashes and all the control
+# characters just as well (1.0.4 and 1.0.5, every BMP character, 2026-12-31).
 proc jq {s} {
     set out "\""
     foreach ch [split $s ""] {
