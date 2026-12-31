@@ -170,6 +170,16 @@ foreach {name body} {
             emit ok
         }
     }
+    all-diagnostics {
+        # Every line a run writes on the side, then a result.
+        proc serialiser_run {skillArgs} {
+            puts stderr "progress"
+            puts -nonewline stderr "open"
+            log "a log line"
+            nav "https://old.reddit.com/" --wait 0
+            emit [api "/r/x/search.json"]
+        }
+    }
     dwell-harvest {
         # A response that arrives during a dwell reaches the next harvest.
         proc serialiser_run {skillArgs} {
@@ -334,6 +344,24 @@ if {$::hostStderr ne {{stderr {diag line}} {-nonewline stderr open}}} {
     fail "a skill's stderr bypassed the host's puts: $::hostStderr"
 }
 puts "PASS a skill's puts stderr reaches the host's puts"
+
+# --- a host stderr that takes no write (a terminal that has since closed answers
+# --- every one with EIO) costs the diagnostics, not the run: the skill's own
+# --- puts, its log lines, and the harness's line on each api fetch.
+set fakecdp::FetchReply [json::write object status 200 body [json::write string {{"ok":1}}]]
+rename puts ::_selftest_real_puts
+proc puts {args} {
+    if {[lindex $args end-1] eq "stderr"} { error {error writing "stderr": input/output error} }
+    ::_selftest_real_puts {*}$args
+}
+set r [runprobe all-diagnostics {} {}]
+rename puts {}
+rename ::_selftest_real_puts puts
+set fakecdp::FetchReply {}
+if {![dict get $r ok] || [dict get $r emitted] ne {{"ok":1}}} {
+    fail "a stderr that refuses writes ended the run: $r"
+}
+puts "PASS a stderr that refuses every write does not end a run"
 
 # --- dwell parks what arrives meanwhile for harvest: the real client reads the
 # --- browser's events only while something drains the socket, and an event left

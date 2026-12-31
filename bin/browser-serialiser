@@ -459,7 +459,7 @@ proc browser_sweep {userDataDir} {
     set pid [browser_orphan $userDataDir]
     if {$pid eq "" || [overseer_up]} return
     serialiser::Log sweep "pid=$pid udd=$userDataDir"
-    puts stderr "browser-serialiser: clearing a browser an earlier run left on the profile (pid $pid)"
+    serialiser::Diag "browser-serialiser: clearing a browser an earlier run left on the profile (pid $pid)"
     catch {exec kill -TERM $pid}
     for {set i 0} {$i < 30 && [browser_orphan $userDataDir] eq $pid} {incr i} { after 100 }
     if {[browser_orphan $userDataDir] eq $pid} { catch {exec kill -KILL $pid} }
@@ -650,16 +650,16 @@ proc render_session {timeoutSecs cfg body {trayLabel ""} {handover ""} {host ""}
     } err errOpts]} {
         set code [dict get $errOpts -errorcode]
         if {[lindex $code 0] eq "SERIALISER_LOCK"} {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 75
         } elseif {[lindex $code 0] eq "SERIALISER_ENV"} {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 78
         } elseif {[lindex $code 0] eq "SERIALISER_USAGE"} {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 64
         } else {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 65
         }
     }
@@ -1019,27 +1019,27 @@ proc run_standalone {skillRef skillArgs} {
                     # No sign-in clears it, and every account on the site is
                     # stopped, so the line says so rather than sending a
                     # person to a login form.
-                    puts stderr "checkpoint: $site is challenging this browser, profile \"$udd\""
+                    serialiser::Diag "checkpoint: $site is challenging this browser, profile \"$udd\""
                     tray::notify "Browser skill stopped" \
                         "[file dirname $skillRef] served a challenge. Open it in Chromium and clear it."
                 } else {
-                    puts stderr "session missing: $site$clause, profile \"$udd\""
+                    serialiser::Diag "session missing: $site$clause, profile \"$udd\""
                     tray::notify "Browser skill stopped" \
                         "Log in to [file dirname $skillRef] in Chromium, then retry."
                 }
                 set rc 77
             } else {
-                puts stderr "browser-serialiser: [regsub {^serialiser: } $err {}]"
+                serialiser::Diag "browser-serialiser: [regsub {^serialiser: } $err {}]"
                 set rc 66
             }
         } elseif {[lindex $code 0] eq "SERIALISER_LOCK"} {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 75
         } elseif {[lindex $code 0] eq "SERIALISER_ENV"} {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 78
         } else {
-            puts stderr "browser-serialiser: $err"
+            serialiser::Diag "browser-serialiser: $err"
             set rc 65
         }
     }
@@ -1052,7 +1052,7 @@ proc run_standalone {skillRef skillArgs} {
 }
 
 proc die {code msg} {
-    puts stderr "browser-serialiser: $msg"
+    serialiser::Diag "browser-serialiser: $msg"
     exit $code
 }
 
@@ -1100,7 +1100,7 @@ proc note_stale_copy {} {
             if {![dict exists $e installPath]} continue
             set p [dict get $e installPath]
             if {[file dirname $p] ne $here || $p eq $::Root} continue
-            puts stderr "browser-serialiser: this is [lindex $parts end-1] [lindex $parts end], not the installed copy; current: [file join $p bin browser-serialiser] (restart the session, or call that path)"
+            serialiser::Diag "browser-serialiser: this is [lindex $parts end-1] [lindex $parts end], not the installed copy; current: [file join $p bin browser-serialiser] (restart the session, or call that path)"
             return
         }
     }
@@ -1121,7 +1121,7 @@ proc print_usage {chan} {
 # Error path: usage on misuse goes to stderr with a non-zero (sysexits EX_USAGE)
 # status. An explicit --help is not misuse, so it prints to stdout and exits 0.
 proc usage {} {
-    print_usage stderr
+    catch {print_usage stderr}
     exit 64
 }
 

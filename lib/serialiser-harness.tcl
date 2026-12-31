@@ -113,6 +113,13 @@ proc serialiser::Log {tag data} {
     }
 }
 
+# Write one diagnostic to the host's stderr. What a run says on the side never
+# decides how it ends: the stream may be a terminal that has since closed, and a
+# line it will not take is dropped. $flag is empty or -nonewline.
+proc serialiser::Diag {line {flag ""}} {
+    catch {puts {*}$flag stderr $line}
+}
+
 # The scheme+host+path of a URL, query string dropped, so a logged landing URL never
 # carries a session or challenge token. Returns the input unchanged when it has no query.
 proc serialiser::LogUrl {url} {
@@ -801,7 +808,7 @@ proc serialiser::Verb_log {message} {
     variable Run
     set message [serialiser::FoldSurrogates $message]
     dict lappend Run log $message
-    puts stderr "  \[skill\] $message"
+    serialiser::Diag "  \[skill\] $message"
     return ""
 }
 
@@ -817,8 +824,7 @@ proc serialiser::ChildPuts {args} {
     }
     lassign $args ch str
     if {$ch ne "stderr"} { error "can not find channel named \"$ch\"" }
-    set str [serialiser::FoldSurrogates $str]
-    if {$nonewline} { puts -nonewline stderr $str } else { puts stderr $str }
+    serialiser::Diag [serialiser::FoldSurrogates $str] [expr {$nonewline ? "-nonewline" : ""}]
 }
 
 # ---------------------------------------------------------------------------
@@ -998,9 +1004,9 @@ proc serialiser::FetchPaced {path params headers} {
         set hnames [list X-Requested-With X-CSRFToken]
         foreach {hk hv} $headers { lappend hnames $hk }
         if {$status >= 200 && $status < 300} {
-            puts stderr "  \[api\] $status $path hdrs=\[[join $hnames { }]\]"
+            serialiser::Diag "  \[api\] $status $path hdrs=\[[join $hnames { }]\]"
         } else {
-            puts stderr "  \[api\] $status $path hdrs=\[[join $hnames { }]\] body=[serialiser::PageText $body 200]"
+            serialiser::Diag "  \[api\] $status $path hdrs=\[[join $hnames { }]\] body=[serialiser::PageText $body 200]"
         }
         if {$status == 429} {
             incr try
