@@ -202,8 +202,8 @@ proc qf::run {check_only debug} {
         $c cdp Network.enable
         $c cdp Page.enable
 
-        if {$debug} { puts stderr "\[navigate\] $qf::LOGIN_URL" }
-        $c cdp Page.navigate [dict create url $qf::LOGIN_URL]
+        if {$debug} { puts stderr "\[navigate\] $::qf::LOGIN_URL" }
+        $c cdp Page.navigate [dict create url $::qf::LOGIN_URL]
         after 5000
 
         if {![qf::wait_for $c "#pin" 12]} {
@@ -269,9 +269,9 @@ proc qf::run {check_only debug} {
         }
 
         if {[string first "/my-account" $ma_url] < 0} {
-            set nav [$c cdp Page.navigate [dict create url $qf::ACCOUNT_URL]]
+            set nav [$c cdp Page.navigate [dict create url $::qf::ACCOUNT_URL]]
             if {[dict exists $nav error]} {
-                return [list 1 [dict create error "Page.navigate $qf::ACCOUNT_URL refused: [dict get $nav error message]"]]
+                return [list 1 [dict create error "Page.navigate $::qf::ACCOUNT_URL refused: [dict get $nav error message]"]]
             }
             after 6000
         }
@@ -407,7 +407,7 @@ proc serialiser_run {skillArgs} {
         }
     }
 
-    nav $qf::LOGIN_URL --wait 5
+    nav $::qf::LOGIN_URL --wait 5
     if {[dict get [state] terminal] ne ""} {
         emit [qf::sv_error $json_out "sign-in page redirected to a wall ([dict get [state] terminal])"]
         return
@@ -450,7 +450,7 @@ proc serialiser_run {skillArgs} {
         return
     }
     if {[string first "/my-account" $u] < 0} {
-        nav $qf::ACCOUNT_URL --wait 6
+        nav $::qf::ACCOUNT_URL --wait 6
     }
 
     # Wait for points to hydrate (SPA renders after navigation).

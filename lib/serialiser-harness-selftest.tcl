@@ -482,5 +482,47 @@ if {[catch {exec [info nameofexecutable] $probe 2>@1} got]} { fail "hold probe d
 if {$got ne "0 1 0 1 0 1"} { fail "the serialiser's site hold: got {$got}, want {0 1 0 1 0 1}" }
 puts "PASS a run on a paced site holds that site, and no other, for its pacing"
 
+# --- a skill's proc in a namespace reads the variables its file set. Tcl 9
+# --- resolves a relative name (`$ihg::URL`) inside `ihg::login` against that
+# --- namespace alone, as ::ihg::ihg::URL, with no fallback to the global one, so
+# --- the read fails before the skill's first nav. The live login is run to its
+# --- first page; every other skill is read for the same pattern.
+rename serialiser::Sleep ::_selftest_real_sleep
+proc serialiser::Sleep {ms} {}
+fakecdp::reset {}
+set ok [expr {![catch {serialiser::run \
+    [file join $realRoot skills ihg.com login.tcl] fakecdp {member FAKE-PASSWORD}} out]}]
+rename serialiser::Sleep {}
+rename ::_selftest_real_sleep serialiser::Sleep
+if {!$ok || $fakecdp::Url ne "https://www.ihg.com/rewardsclub/gb/en/sign-in"} {
+    fail "ihg.com/login did not reach its sign-in page: $out"
+}
+puts "PASS ihg.com/login reads its file-level variables and reaches the sign-in page"
+
+set relative {}
+foreach f [concat [glob -directory [file join $realRoot skills] -type f */*.tcl] \
+                  [glob -nocomplain -directory [file join $realRoot skills] -type f */lib/*.tcl]] {
+    if {[string match */skills/lib/* $f]} continue   ;# the symlink to ../lib, no site
+    set ch [open $f r]
+    fconfigure $ch -encoding utf-8
+    set lines [split [read $ch] \n]
+    close $ch
+    set inProc 0
+    set n 0
+    foreach line $lines {
+        incr n
+        if {[regexp {^proc\s+(\S+)} $line -> name]} { set inProc [string match *?::?* $name] }
+        if {$inProc && ![string match "#*" [string trimleft $line]]
+                && [regexp {\$\{?[A-Za-z_]\w*::\w} $line]} {
+            lappend relative "[string range $f [string length $realRoot]+1 end]:$n"
+        }
+        if {$line eq "\}" || ([string match "proc *" $line] && [info complete $line])} { set inProc 0 }
+    }
+}
+if {[llength $relative]} {
+    fail "a proc in a namespace reads a variable by a relative name (write \$::ns::name): [join $relative {, }]"
+}
+puts "PASS no skill's namespaced proc reads a variable by a relative name"
+
 file delete -force $skillDir
 puts "all serialiser-harness confinement cases passed"

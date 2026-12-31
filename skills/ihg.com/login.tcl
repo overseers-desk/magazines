@@ -74,7 +74,7 @@ proc ihg::do_login {username password} {
     # --expect-login: the sign-in page title ("...Account Login") would otherwise
     # classify as a logged-out wall; this nav lands there on purpose. Later navs
     # are still wall-checked, so a failed login bouncing back to sign-in walls.
-    nav $ihg::SIGNIN_URL --wait 6 --expect-login
+    nav $::ihg::SIGNIN_URL --wait 6 --expect-login
     if {[dict get [state] terminal] ne ""} {
         return "ERROR: sign-in navigation hit a wall ([dict get [state] terminal])"
     }
@@ -178,7 +178,7 @@ proc serialiser_run {skillArgs} {
     }
 
     if {$check} {
-        nav $ihg::SIGNIN_URL --wait 6 --expect-login
+        nav $::ihg::SIGNIN_URL --wait 6 --expect-login
         ihg::wait_visible_pw 25
         emit "url=[ihg::try_eval {window.location.href}]\ntitle=[ihg::try_eval {document.title}]\nprobe=[ihg::try_eval [ihg::probe_js]]"
         return
@@ -203,7 +203,7 @@ proc serialiser_run {skillArgs} {
     if {$err ne ""} { emit $err; return }
 
     if {!$stays} {
-        nav $ihg::ACCOUNT_URL --wait 5
+        nav $::ihg::ACCOUNT_URL --wait 5
         # Pull the IHG One Rewards account number out of the account-mgmt home
         # page, which renders it under a "Member #" label, and surface it as its
         # own line. Parsed explicitly so the caller does not have to scrape the
@@ -230,7 +230,7 @@ proc serialiser_run {skillArgs} {
     # carries each booking's confirmationNumber/dates/hotel/rateCode; the
     # activities ledger flags Points & Cash via a "Points and Cash Activity"
     # entry ("Points and Cash Points Purchased") alongside the points redemption.
-    nav $ihg::STAYS_URL --wait 6
+    nav $::ihg::STAYS_URL --wait 6
     for {set w 0} {$w < 15} {incr w} {
         dwell 1
         if {[string first "PAST STAYS" [ihg::body_text]] >= 0} { break }

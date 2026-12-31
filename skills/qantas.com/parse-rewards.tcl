@@ -275,7 +275,7 @@ proc qf::format_flights {flights} {
 # Build the Flight Reward Finder URL from the search arguments, mirroring the
 # endpoint the SKILL.md documents (a single date repeats in the date range).
 proc qf::frf_url {origin dest date stops passengers} {
-    return "$qf::FRF_BASE?o=$origin&d=$dest&dr=${date}_${date}&st=$stops&p=$passengers"
+    return "$::qf::FRF_BASE?o=$origin&d=$dest&dr=${date}_${date}&st=$stops&p=$passengers"
 }
 
 proc qf::main {} {
