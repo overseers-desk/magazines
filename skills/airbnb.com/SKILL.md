@@ -16,7 +16,7 @@ Spawn a **subagent** to run the skill through `browser-serialiser`, as each invo
 - A Chrome-compatible browser with an active Airbnb hosting session. The user must be logged in to `airbnb.com/hosting` via their browser. The serialiser drives Airbnb over CDP (not a DOM dump) because Airbnb is a React SPA and the URL does not change on in-page navigation.
 - **Close the browser before running.** The serialiser's browser instance and the GUI browser share the same user-data-dir; if the GUI holds the user-data-dir lock, cookies will not be readable.
 
-If the skill returns `{"error": "Not logged in..."}`, the user needs to log in to Airbnb in their browser first, then close it.
+If the run exits 77 with `session missing: airbnb.com` on stderr, the user needs to log in to Airbnb in their browser first, then close it.
 
 ## Capabilities
 

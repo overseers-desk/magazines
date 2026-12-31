@@ -22,9 +22,9 @@ steps.
 ## Prerequisites
 
 - A logged-in Otter.ai session in the user-data-dir the serialiser targets (the
-  user logs in via the browser UI). If a subcommand returns
-  `{"error": "Not logged in..."}`, the harness saw a login/checkpoint redirect and
-  stopped; the user needs to log in to otter.ai in their browser first.
+  user logs in via the browser UI). If a run exits 77 with
+  `session missing: otter.ai` on stderr, the harness saw a login or checkpoint
+  redirect and stopped; the user needs to log in to otter.ai in their browser first.
 
 ## Capabilities
 

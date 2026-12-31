@@ -149,7 +149,8 @@ the site gave that cause, by a redirect or a 401; a 403 gives none and ends as
   words, in the error `api` raises to the skill and in the message the run ends
   with, so a reader who knows the site can tell which cause it was.
 
-On a terminal state the run ends and the skill's `state` shows the reason.
+On a terminal state the run ends, anything the skill emitted is dropped, and the
+skill's `state` shows the reason.
 `browser-serialiser` exits 77 on `logged-out` or `checkpoint`, so a caller can
 stop on a missing session alone (`SESSION-CONTRACT.md`), and 66 on every other
 wall. The harness's 429 backoff is the only retry: a skill that catches a
@@ -260,15 +261,18 @@ The edit-run loop holds under either host. A run handed to an overseer executes 
 proc serialiser_run {skillArgs} {
     # parse skillArgs ...
     nav "https://example.com/" --wait 3
-    if {[dict get [state] terminal] ne ""} {
-        emit "{\"error\": \"wall\"}"; return
-    }
+    if {[dict get [state] terminal] ne ""} return   ;# a wall: the harness reports it
     nav "https://example.com/profile/$handle/" --wait 4   ;# covering view
     set body [api "/api/v1/feed/" --params "count=12" --headers {X-App-Id 123}]
     # ... parse $body with pure-Tcl helpers sourced from the skill's own dir ...
-    emit $rendered
+    emit [envelope_ok [dict create result $rendered]]
 }
 ```
+
+The `return` at a wall is what matters: it keeps the skill from going on past it.
+Nothing emitted there reaches the caller, who gets the wall's exit code and the
+harness's line on stderr, so a SKILL.md names those as what a signed-out run looks
+like, never a message of the skill's own.
 
 ## Headers the verb does not add for you
 
