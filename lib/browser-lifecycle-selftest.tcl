@@ -5,7 +5,8 @@
 exec "$(command -v tclsh9.0 || command -v tclsh)" "$0" "$@"
 # browser-lifecycle-selftest.tcl - offline check that a run never leaves its
 # browser on the profile, however the run ends, that a launch clears one an
-# earlier run left, and that no launch costs the profile its sign-ins.
+# earlier run left, that no launch costs the profile its sign-ins, and that a
+# run can see which other run it waits behind.
 #
 # No browser: a shell script that only waits stands in for Chromium. ps shows it
 # under the command line it was started with, which is all the serialiser goes by.
@@ -248,6 +249,51 @@ rename real_which browser_which
 set ::env(XDG_CURRENT_DESKTOP) KDE
 if {[launches $held] ne "1"} { fail "KDE, whose wallet is not asked: [launches $held]" }
 puts "PASS a launch that would delete the profile's sign-ins is refused, and no other"
+
+# --- the lock's holder can be read: which run, since when, and nothing of its
+# --- arguments. A script under the serialiser's name stands in for a run.
+set lock [file join $dir lock]
+proc lock_path {} { return $::lock }
+proc lastrun_path {} { return $::lock.lastrun }
+proc sitehold_path {} { return $::lock.sitehold }
+set ::env(BROWSER_SERIALISER_MIN_GAP_SECS) 0
+set run [file join $bin browser-serialiser]
+set ch [open $run w]
+puts $ch "#!/bin/sh\nsleep 2"
+close $ch
+file attributes $run -permissions 0755
+proc held_by {args} {
+    set pid [exec {*}$args >/dev/null 2>@1 &]
+    set ch [open $::lock w]
+    puts -nonewline $ch $pid
+    close $ch
+    after 100
+    return $pid
+}
+if {[lock_holder] ne "free"} { fail "with no lockfile: [lock_holder]" }
+foreach {args doing} {
+    {linkedin.com/auth-parse-search fake.member HUNTER2}        linkedin.com/auth-parse-search
+    {--dump -t 60 https://example.org/page?token=HUNTER2}       {--dump https://example.org/page}
+} {
+    set pid [held_by $run {*}$args]
+    set line [lock_holder]
+    if {![regexp {^held by pid (\d+) since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [-+]\d{4}: (.*?)(, run by \S+ \(pid \d+\))?$} $line -> who what]
+            || $who != $pid || $what ne $doing} { fail "the holder reads: $line" }
+    if {[string first HUNTER2 $line] >= 0} { fail "the holder's arguments are in: $line" }
+}
+# A run that has to wait says so once, and goes when the holder does.
+set said {}
+rename serialiser::Diag real_diag
+proc serialiser::Diag {line args} { lappend ::said $line }
+set token [lock_acquire 10]
+rename serialiser::Diag {}
+rename real_diag serialiser::Diag
+if {[llength $said] != 1 || ![string match "browser-serialiser: waiting for the browser, held by pid $pid since *" [lindex $said 0]]} {
+    fail "a waiting run said: $said"
+}
+lock_release $token
+if {[lock_holder] ne "free"} { fail "after the release: [lock_holder]" }
+puts "PASS a run can see which run holds the browser, and none of its arguments"
 
 reap
 file delete -force $dir

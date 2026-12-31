@@ -210,7 +210,8 @@ home of a site's pacing: a host holds its default and no site's entry.
 ## Cross-run spacing (standalone)
 
 The `/tmp/chromium.lock` gives mutual exclusion (one browser on the profile at a
-time; a second run queues up to 600 s for its turn) but no pacing, so back-to-back
+time; a second run queues up to 600 s for its turn, and `browser-serialiser
+--holder` names the run it waits behind) but no pacing, so back-to-back
 runs would otherwise fire with no gap between them. The standalone host enforces a
 minimum gap between successive runs: `lock_release` stamps the release time in
 `/tmp/chromium.lastrun`, and the next `lock_acquire`, once it holds the lock, sleeps

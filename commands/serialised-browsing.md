@@ -40,6 +40,8 @@ One logged-in Chromium profile serves every agent on the machine, so `browser-se
 
 Three facts for a skill author working beside one. A delegated run executes the skill file this serialiser resolved, so an edited working tree is what runs. The delegated reply carries the result envelope alone: `log` output stays at the overseer, and ~90 s without a frame fails the run as hung. A running overseer also offers, from its tray, a browsing session that opens a headful Chromium on the shared profile and parks browser jobs while it lives, which is the supported way to sit on a logged-in site with DevTools.
 
+`browser-serialiser --holder` says who has the browser now: the run, since when, and the agent it runs for, or `free`. A run that has to queue prints the same line on stderr as it starts to wait. Read it before taking a quiet agent for dead and starting another in its place: the one that seems to hang may be the one holding the browser, or waiting behind it.
+
 So it is safe to start a run while no overseer is up, and safe for an overseer to start at any point after; neither side needs the other stopped first. The overseer's half of the contract is enforced where the overseer is built, not here.
 
 ## Exit codes

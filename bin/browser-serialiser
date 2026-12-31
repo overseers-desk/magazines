@@ -321,7 +321,8 @@ proc enforce_spacing {{pacing {}}} {
 #     window is negligible against the 250ms poll, and the overseer is the real
 #     guard where it matters.)
 proc lock_acquire {waitSecs {pacing {}}} {
-    set lockPath /tmp/chromium.lock
+    set lockPath [lock_path]
+    set told 0
     set deadline [expr {[clock milliseconds] + $waitSecs * 1000}]
     while 1 {
         # Atomic exclusive create: exactly one waiter wins, the rest get EEXIST.
@@ -341,10 +342,48 @@ proc lock_acquire {waitSecs {pacing {}}} {
             continue
         }
         if {[clock milliseconds] >= $deadline} {
-            error "lock-wait timeout after ${waitSecs}s on $lockPath" {} {SERIALISER_LOCK 1}
+            error "lock-wait timeout after ${waitSecs}s on $lockPath ([lock_holder])" {} {SERIALISER_LOCK 1}
+        }
+        if {!$told && [set who [lock_holder]] ne "free"} {
+            serialiser::Diag "browser-serialiser: waiting for the browser, $who"
+            set told 1
         }
         tray::sleep 250
     }
+}
+
+proc lock_path {} { return /tmp/chromium.lock }
+
+# Who holds the browser, as one line: "held by pid 14577 since <time>:
+# linkedin.com/auth-parse-search, run by claude (pid 14321)", or "free". It is
+# read off what is there already, the PID in the lockfile, the time the file was
+# made, and ps, so no second record can disagree with the lock. Of the holder's
+# command line it repeats the skill ref alone, or a render's URL without its
+# query: the arguments after a ref can hold a password.
+proc lock_holder {} {
+    set lockPath [lock_path]
+    if {[catch {open $lockPath r} fh]} { return "free" }
+    set pid [string trim [read $fh]]
+    close $fh
+    if {[lock_holder_dead $lockPath] || [catch {file mtime $lockPath} since]
+            || [catch {exec ps -ww -o args= -p $pid} args]} { return "free" }
+    set words [split [string trim $args]]
+    set at [lsearch -glob $words *browser-serialiser]
+    if {$at < 0} {
+        set doing [file tail [lindex $words 0]]
+    } else {
+        set doing [lindex $words $at+1]
+        if {[string match --* $doing]} { append doing " " [serialiser::LogUrl [lindex $words end]] }
+    }
+    set line "held by pid $pid since [clock format $since -format {%Y-%m-%d %H:%M:%S %z}]: $doing"
+    # The agent is the nearest ancestor that is not a shell or a wrapper.
+    for {set p $pid} {![catch {exec ps -o ppid= -p $p} p] && [set p [string trim $p]] > 1} {} {
+        if {[catch {exec ps -o comm= -p $p} comm]} break
+        set comm [string trimleft [file tail [string trim $comm]] -]
+        if {$comm in {sh bash dash zsh ksh fish timeout env nohup setsid sudo}} continue
+        return "$line, run by $comm (pid $p)"
+    }
+    return $line
 }
 
 # True if the lockfile names a PID that is no longer alive, or holds no readable
@@ -1206,6 +1245,8 @@ proc print_usage {chan} {
     puts $chan "      render <url> and print its DOM to stdout (default -t 15)"
     puts $chan "  browser-serialiser --pdf \[-t SECS\] <outfile> <url>"
     puts $chan "      render <url> and write a PDF to <outfile> (default -t 30)"
+    puts $chan "  browser-serialiser --holder"
+    puts $chan "      say which run holds the browser now, since when and for whom, or that it is free"
     puts $chan "  browser-serialiser --help"
     puts $chan "      print this message"
 }
@@ -1229,6 +1270,14 @@ proc main {} {
     switch -- [lindex $argv 0] {
         --help - -h {
             print_usage stdout
+            exit 0
+        }
+        --holder {
+            if {[overseer_up]} {
+                puts "an overseer on port [overseer_port] runs the browser and queues every run"
+            } else {
+                puts [lock_holder]
+            }
             exit 0
         }
         --dump {
