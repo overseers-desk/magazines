@@ -295,6 +295,39 @@ lock_release $token
 if {[lock_holder] ne "free"} { fail "after the release: [lock_holder]" }
 puts "PASS a run can see which run holds the browser, and none of its arguments"
 
+# --- waiters that find a dead holder all at once: one wins at a time. Each holds
+# --- the lock 60 ms and notes when; two spans that overlap are two winners.
+set waiter [file join $dir waiter.tcl]
+set ch [open $waiter w]
+puts $ch [string map [list @BIN@ $serialiser @LOCK@ $lock] {
+    source {@BIN@}
+    proc lock_path {} { return {@LOCK@} }
+    proc lastrun_path {} { return {@LOCK@.lastrun} }
+    proc sitehold_path {} { return {@LOCK@.sitehold} }
+    proc serialiser::Diag {args} {}
+    while {[clock milliseconds] < [lindex $argv 0]} {}
+    set token [lock_acquire 20]
+    set from [clock microseconds]
+    after 60
+    puts "$from [clock microseconds]"
+    lock_release $token
+}]
+close $ch
+foreach round {1 2 3} {
+    set ch [open $lock w]
+    puts -nonewline $ch 999999
+    close $ch
+    set at [expr {[clock milliseconds] + 400}]
+    set runs [lmap i {1 2 3 4} {open [list | [info nameofexecutable] $waiter $at 2>@1] r}]
+    set spans [lsort -integer -index 0 [lmap r $runs {string trim [read $r]}]]
+    foreach r $runs { close $r }
+    foreach a [lrange $spans 0 end-1] b [lrange $spans 1 end] {
+        if {[lindex $b 0] < [lindex $a 1]} { fail "two runs held the lock at once: $spans" }
+    }
+}
+if {[llength [glob -nocomplain $lock $lock.clearing $lock.\[0-9\]*]]} { fail "the lock left files behind: [glob $lock*]" }
+puts "PASS of the waiters that meet a dead holder, one wins at a time"
+
 reap
 file delete -force $dir
 puts "all browser-lifecycle cases passed"

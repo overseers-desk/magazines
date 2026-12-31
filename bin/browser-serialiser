@@ -289,9 +289,9 @@ proc enforce_spacing {{pacing {}}} {
 
 # Acquire the single-browser lock so two serialiser runs never drive the shared
 # profile at once, AND pace successive runs. The lock is a plain
-# advisory lockfile at /tmp/chromium.lock, claimed by an atomic exclusive-create and
-# stamped with the holder's PID; any co-launcher using the same path and protocol
-# interlocks with us. Once won, we enforce the inter-run gap and the hold on
+# advisory lockfile at /tmp/chromium.lock, claimed by an atomic create that fails
+# when it exists, and holding the holder's PID; any co-launcher using the same path
+# and protocol interlocks with us. Once won, we enforce the inter-run gap and the hold on
 # $pacing's site before returning, so the spacing is serialised through the same
 # lock. Returns a token dict consumed by lock_release (which stamps the release
 # time and the site's next hold for the next acquirer).
@@ -314,33 +314,18 @@ proc enforce_spacing {{pacing {}}} {
 #     instead of deadlocking. A blocking `flock` holder was tried and rejected for
 #     the opposite behaviour: its lock is held by a child `sleep` that a killed
 #     parent orphans, wedging everyone until a long timeout; and `flock(1)` is
-#     absent on macOS, so that path never ran there at all. `open {CREAT EXCL}` is
-#     atomic on macOS and Linux and needs no external binary, so one path serves
-#     both. (Best-effort residual: a holder that died in the sub-microsecond gap
-#     between create and PID-stamp leaves an empty lockfile a waiter may sweep; the
-#     window is negligible against the 250ms poll, and the overseer is the real
-#     guard where it matters.)
+#     absent on macOS, so that path never ran there at all. A hard link is atomic
+#     on macOS and Linux and needs no external binary, so one path serves both.
 proc lock_acquire {waitSecs {pacing {}}} {
     set lockPath [lock_path]
     set told 0
     set deadline [expr {[clock milliseconds] + $waitSecs * 1000}]
     while 1 {
-        # Atomic exclusive create: exactly one waiter wins, the rest get EEXIST.
-        # Stamp the PID at once so a later waiter can judge our liveness.
-        if {![catch {open $lockPath {WRONLY CREAT EXCL}} fh]} {
-            puts -nonewline $fh [pid]
-            close $fh
+        if {[lock_claim $lockPath]} {
             enforce_spacing $pacing
             return [dict create kind file path $lockPath pacing $pacing]
         }
-        # The lockfile exists. While it sits there every exclusive-create fails, so
-        # no live holder can slip in beneath us between this check and the sweep:
-        # sweep it only if its holder is gone (killed without releasing) or its PID
-        # is unreadable, otherwise wait our turn.
-        if {[lock_holder_dead $lockPath]} {
-            catch {file delete -- $lockPath}
-            continue
-        }
+        if {[lock_holder_dead $lockPath]} { lock_clear_dead $lockPath; continue }
         if {[clock milliseconds] >= $deadline} {
             error "lock-wait timeout after ${waitSecs}s on $lockPath ([lock_holder])" {} {SERIALISER_LOCK 1}
         }
@@ -353,6 +338,42 @@ proc lock_acquire {waitSecs {pacing {}}} {
 }
 
 proc lock_path {} { return /tmp/chromium.lock }
+
+# Make the lockfile if there is none; 1 when it is ours. The PID is written under
+# a name of our own first and linked into place, so the lock is never seen without
+# its holder: one read in between would pass for a dead holder's. Where the
+# filesystem has no hard links it is made in place and stamped at once.
+proc lock_claim {lockPath} {
+    set mine $lockPath.[pid]
+    set ch [open $mine w]
+    puts -nonewline $ch [pid]
+    close $ch
+    set won [expr {![catch {file link -hard $lockPath $mine}]}]
+    file delete -- $mine
+    if {!$won && ![file exists $lockPath] && ![catch {open $lockPath {WRONLY CREAT EXCL}} ch]} {
+        puts -nonewline $ch [pid]
+        close $ch
+        set won 1
+    }
+    return $won
+}
+
+# Remove a dead holder's lockfile. Several waiters find it dead at once, and one
+# that deleted it on what it had read would delete the lock a quicker one has made
+# since, and two browsers would share the profile. So clearing goes by turns, and
+# the holder is read again within the turn. A turn is over in milliseconds; one
+# left by a waiter that died in it stops counting after ten seconds.
+proc lock_clear_dead {lockPath} {
+    set turn $lockPath.clearing
+    if {[catch {open $turn {WRONLY CREAT EXCL}} ch]} {
+        if {![catch {file mtime $turn} since] && [clock seconds] - $since > 10} { file delete -- $turn }
+        after 20
+        return
+    }
+    close $ch
+    if {[lock_holder_dead $lockPath]} { catch {file delete -- $lockPath} }
+    file delete -- $turn
+}
 
 # Who holds the browser, as one line: "held by pid 14577 since <time>:
 # linkedin.com/auth-parse-search, run by claude (pid 14321)", or "free". It is
