@@ -17,7 +17,8 @@
 #
 # Outside the list are a WebSocket message, which is no request; a page the site's
 # speculation rules have Chromium load ahead of time, which is fetched past every
-# target; and what a service worker goes on sending once the hold has ended.
+# target; and, in a browser that stays up, what is sent once the hold has ended (see
+# Tail) by a service worker still at work or a page that was frozen until then.
 #
 # The browser pauses a request that matches and keeps it until it is answered.
 # The answer has to go out while the run waits on something else, since a paused
