@@ -61,6 +61,7 @@ puts "PASS SiteOf folds host spellings to the registrable site"
 # --- stays quiet.
 namespace eval fakecdp {
     variable Url ""
+    variable Landed 0        ;# when the page now there was opened, in ms
     variable Redirects {}
     variable Arriving {}
     variable Parked {}
@@ -79,7 +80,7 @@ proc fakecdp::reset {redirects {arriving {}}} {
 # $Arriving holds events the browser sends while the skill waits: drainEvents
 # parks them, as the real client does, and events/clearEvents read the park.
 proc fakecdp {method args} {
-    upvar #0 fakecdp::Url Url fakecdp::Redirects Redirects \
+    upvar #0 fakecdp::Url Url fakecdp::Landed Landed fakecdp::Redirects Redirects \
         fakecdp::Arriving Arriving fakecdp::Parked Parked
     switch -- $method {
         cdp - cdpBuffered {
@@ -90,6 +91,21 @@ proc fakecdp {method args} {
                     return [dict create error [dict create code -32602 \
                         message "Cannot navigate to invalid URL"]]
                 }
+                # Two ways a navigation is aborted: the answer held no page and the
+                # browser stays put, or the page there sent itself elsewhere first. The
+                # page that stays may put another URL on itself, and the one sent for
+                # may have the same.
+                after 5
+                if {[regexp {/no-content(?:-at=(.*))?$} $u -> rewritten]} {
+                    if {$rewritten ne ""} { set Url $rewritten }
+                    return [dict create result [dict create errorText net::ERR_ABORTED]]
+                }
+                set Landed [clock milliseconds]
+                after 5
+                if {[regexp {/overtaken-by=(.*)$} $u -> elsewhere]} {
+                    set Url $elsewhere
+                    return [dict create result [dict create errorText net::ERR_ABORTED]]
+                }
                 set Url [expr {[dict exists $Redirects $u] ? [dict get $Redirects $u] : $u}]
             }
             return {}
@@ -98,6 +114,7 @@ proc fakecdp {method args} {
             set js [lindex $args 0]
             if {$js eq {window.location.href}} { return $Url }
             if {$js eq {document.title}} { return "A quiet page" }
+            if {$js eq {performance.now()}} { return [expr {[clock milliseconds] - $Landed + 0.5}] }
             if {[string first "fetch(" $js] >= 0} { return $::fakecdp::FetchReply }
             return ""
         }
@@ -253,6 +270,33 @@ if {[dict get $r ok] || [string first "Page.navigate: Cannot navigate to invalid
     fail "refused navigate did not raise: $r"
 }
 puts "PASS a refused Page.navigate raises"
+
+# --- nor does a nav the browser aborted report the page it never left: the site
+# --- answered with nothing to show (a 204, a file), and the old page still stands.
+set r [runprobe nav-each {} {https://example.org/a https://example.org/no-content}]
+if {[dict get $r ok] || ![string match "*nav got no page (net::ERR_ABORTED: *still at https://example.org/a)*" [dict get $r out]]} {
+    fail "an aborted navigate: $r"
+}
+set r [runprobe nav-each {} {https://example.org/a https://example.org/no-content-at=https://example.org/b}]
+if {[dict get $r ok] || ![string match "*still at https://example.org/b)*" [dict get $r out]]} {
+    fail "an aborted navigate, the page changing its own URL meanwhile: $r"
+}
+set r [runprobe cap-catch {} {https://example.org/no-content}]
+if {![dict get $r ok] || [dict get $r emitted] ne "no-error"} { fail "an aborted capture: $r" }
+puts "PASS a navigation the browser aborted does not pass for an arrival"
+
+# --- a page that sends itself elsewhere while the harness's nav is still waiting on
+# --- the site aborts that nav too (a sign-in form's own redirect does). The browser
+# --- has landed, and the landing is read as any other, a login wall included.
+set r [runprobe nav-each {} {https://example.org/a https://example.org/overtaken-by=https://example.org/account}]
+if {![dict get $r ok] || [dict get $r out] ne "ok https://example.org/account"} { fail "a nav the page overtook: $r" }
+set r [runprobe nav-each {} {https://example.org/a https://example.org/overtaken-by=https://example.org/a}]
+if {![dict get $r ok] || [dict get $r out] ne "ok https://example.org/a"} { fail "a nav the page overtook by loading itself again: $r" }
+foreach probe {nav-each cap-catch} {
+    set r [runprobe $probe {} {https://example.org/overtaken-by=https://example.org/accounts/login/}]
+    if {[dict get $r code] ne {SERIALISER_TERMINAL logged-out}} { fail "$probe overtaken by a login page: $r" }
+}
+puts "PASS a navigation the page itself overtook lands where the page went"
 
 # --- 4-arg, landings on the granted site: exact host and www. sibling both
 # --- fold to the grant, and a caller-spelled www. grant folds too.

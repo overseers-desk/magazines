@@ -519,7 +519,8 @@ proc serialiser::Verb_nav {url args} {
     set paced [serialiser::Pace nav]
     $Cdp cdp Page.enable
     dict unset Run refused
-    serialiser::Send Page.navigate [dict create url $url]
+    set began [clock milliseconds]
+    set went [serialiser::Send Page.navigate [dict create url $url]]
     serialiser::Sleep [expr {int($wait * 1000)}]
     set landing [serialiser::PageUrl]
     dict set Run lastNavUrl $landing
@@ -531,7 +532,7 @@ proc serialiser::Verb_nav {url args} {
     # sign-in page included (a login skill is granted its own site's sign-in
     # page, never another site's). The landing, not the requested URL, is what
     # is checked, so a redirect off the site is caught the same as a direct nav.
-    serialiser::CheckAnswered $landing nav
+    serialiser::CheckAnswered $landing nav [serialiser::Aborted $went $began]
     serialiser::CheckConfined $landing nav
     # --expect-login: a login skill deliberately lands on the sign-in page, whose
     # title/URL would otherwise read as a logged-out wall. Skip classification for
@@ -632,7 +633,8 @@ proc serialiser::Verb_capture {navUrl args} {
     }
     set paced [serialiser::Pace nav]
     serialiser::SendBuffered Network.enable
-    serialiser::SendBuffered Page.navigate [dict create url $navUrl]
+    set began [clock milliseconds]
+    set went [serialiser::SendBuffered Page.navigate [dict create url $navUrl]]
     set landing ""
     $Cdp drainEvents $seconds
     set landing [serialiser::PageUrl]
@@ -640,11 +642,12 @@ proc serialiser::Verb_capture {navUrl args} {
     serialiser::Log capture "pace=${paced}ms url=[serialiser::LogUrl $navUrl] landing=[serialiser::LogUrl $landing] match=$match"
     catch {::tray::page [serialiser::LogUrl $landing]}   ;# standalone host only; no ::tray under the overseer
     # The browser's error page stands in for a site that answered with an error
-    # status and no page. The browser went nowhere, and the responses gathered
-    # carry the status the site gave, so they go back to the skill to read. The
-    # body read back for the navigated URL is the browser's own error page, not
-    # the site's, so it goes back empty.
-    if {[string match chrome-error://* $landing]} {
+    # status and no page; an answer with nothing to show (a 204, a file) leaves the
+    # page that was there. Either way the browser went nowhere, and the responses
+    # gathered carry the status the site gave, so they go back to the skill to
+    # read. The body read back for the navigated URL is then not the site's page,
+    # so it goes back empty.
+    if {[string match chrome-error://* $landing] || [serialiser::Aborted $went $began] ne ""} {
         serialiser::Log capture "no-page at=[serialiser::LogUrl $navUrl]"
         set out {}
         foreach t [serialiser::Harvest $match] {
@@ -1061,17 +1064,37 @@ proc serialiser::SiteOf {input} {
 
 # The browser's own error page (chrome-error://) is where a navigation lands
 # when the site answered with an error status and no page, or did not answer.
-# The browser has gone nowhere, so this is neither off-site nor a wall: the
-# verb raises an ordinary error the skill may catch, and the run carries on
-# with what it has already read.
-proc serialiser::CheckAnswered {url what} {
+# One the browser aborted ($aborted names why) shows nothing at all: the answer
+# was empty or a file, and the page that was there before still is, about:blank
+# at the start of a run. The browser has gone nowhere, so this is neither off-site
+# nor a wall: the verb raises an ordinary error the skill may catch, and the run
+# carries on with what it has already read.
+proc serialiser::CheckAnswered {url what {aborted ""}} {
     variable Run
-    if {![string match chrome-error://* $url]} { return }
-    serialiser::Log $what "no-page at=[serialiser::LogUrl $url]"
+    if {![string match chrome-error://* $url] && $aborted eq ""} { return }
+    serialiser::Log $what "no-page at=[serialiser::LogUrl $url][expr {$aborted ne "" ? " why=$aborted" : ""}]"
     if {[dict exists $Run refused]} {
         error "serialiser: $what got no page (the run vetoed [serialiser::LogUrl [dict get $Run refused]])"
     }
+    if {![string match chrome-error://* $url]} {
+        error "serialiser: $what got no page ($aborted: the site's answer held none, and the browser is still at [serialiser::LogUrl $url])"
+    }
     error "serialiser: $what got no page (the site answered with an error, or not at all)"
+}
+
+# Why the browser gave up on a Page.navigate begun at $began, from its reply, when
+# that left the page that was there; "" otherwise. A page that sends itself
+# elsewhere while the site is still to answer aborts the harness's navigation the
+# same way, as a sign-in form's own redirect does. The browser has then landed
+# somewhere, and the landing is read as any other. The two are told apart by the
+# document's age, since a page that stays can still rewrite its URL, and one that
+# reloads keeps it.
+proc serialiser::Aborted {reply began} {
+    variable Cdp
+    if {![dict exists $reply result errorText]} { return "" }
+    if {![catch {$Cdp evaluate {performance.now()}} age] && [string is double -strict $age]
+            && $age < [clock milliseconds] - $began} { return "" }
+    return [dict get $reply result errorText]
 }
 
 # Confinement: when the run carries a granted site, $url (a nav/capture landing
