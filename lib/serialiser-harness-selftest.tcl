@@ -422,6 +422,110 @@ if {[dict get $r ok] || [dict get $r code] ne {SERIALISER_TERMINAL logged-out}} 
 puts "PASS a 401 stops the run as logged-out"
 set fakecdp::FetchReply {}
 
+# --- download: a file behind a signed link is fetched here, and the link, which
+# --- opens the file to whoever has it, stays out of curl's command line, the log
+# --- and every message. A script stands in for curl: it keeps its arguments and
+# --- its stdin, gives the body on stdout, and on stderr the status it was told to.
+set site [file join $skillDir probe.example]
+set stubs [file join $skillDir stubs]
+file mkdir $site $stubs
+set ch [open [file join $site fetch.tcl] w]
+puts $ch {proc serialiser_run {skillArgs} { emit [list [catch {download {*}$skillArgs} r] $r] }}
+close $ch
+proc curl_answers {status body {exit 0}} {
+    set f [file join $::stubs curl]
+    set ch [open $f w]
+    puts $ch "#!/bin/sh\necho \"\$@\" > '$::stubs/argv'\ncat > '$::stubs/stdin'\nprintf '%s' '$body'"
+    puts $ch "\[ $exit = 0 \] || echo 'curl: ($exit) transfer closed early' >&2"
+    puts $ch "printf '\\n$status' >&2; exit $exit"
+    close $ch
+    file attributes $f -permissions 0755
+}
+proc slurp {f} { set ch [open $f r]; set d [read $ch]; close $ch; return $d }
+proc download {args} {
+    foreach f {argv stdin} { file delete [file join $::stubs $f] }
+    return [serialiser::run [file join $::site fetch.tcl] fakecdp $args]
+}
+set priorPath $::env(PATH)
+set ::env(PATH) $stubs:$priorPath
+set ::env(XDG_DATA_HOME) [file join $skillDir data]
+set priorHosts $serialiser::DownloadHosts
+set serialiser::DownloadHosts {probe.example {*.files.example}}
+set logDir [file join $skillDir download-log]
+serialiser::setLogDir $logDir
+
+set link https://eu.files.example/a%20b.mp3?Signature=SECRET&Expires=172800
+curl_answers 200 first
+lassign [download $link rec-1.mp3] failed path
+set want [file join $skillDir data magazines probe.example rec-1.mp3]
+if {$failed || $path ne $want || [slurp $path] ne "first"} { fail "download: $failed $path" }
+if {[file attributes $path -permissions] % 0o100 != 0} { fail "the download is open to others: [file attributes $path -permissions]" }
+if {[string first $link [slurp [file join $stubs stdin]]] < 0} { fail "the link never reached curl" }
+if {[string match "-q *" [slurp [file join $stubs argv]]] != 1} { fail "curl would read a ~/.curlrc: [slurp [file join $stubs argv]]" }
+# A part a killed download left goes with the next one; a live one's stays.
+foreach p [list 999999 [pid]] { close [open $path.$p.part w] }
+curl_answers 200 second
+lassign [download $link rec-1.mp3] failed path
+if {$failed || [slurp $path] ne "second"} { fail "a second download did not replace the first" }
+if {[file exists $path.999999.part]} { fail "a killed download's part was left in place" }
+curl_answers 403 "<SignatureProvided>SECRET</SignatureProvided>"
+lassign [download $link rec-1.mp3] failed why403
+if {!$failed || $why403 ne "download: HTTP 403 from https://eu.files.example/a%20b.mp3"} { fail "a refused link: $why403" }
+if {[slurp $path] ne "second" || [llength [glob [file dirname $path]/*]] != 1} { fail "a refused link touched the earlier file" }
+# A transfer that breaks off after the 200 is no download, whatever the status says.
+curl_answers 200 half 18
+lassign [download $link rec-1.mp3] failed why18
+if {!$failed || $why18 ne "download: https://eu.files.example/a%20b.mp3 did not come whole (curl: (18) transfer closed early)"} {
+    fail "a transfer that broke off: $failed $why18"
+}
+if {[slurp $path] ne "second"} { fail "a transfer that broke off replaced the earlier file" }
+# Nor is one the disk had no room for. With the event loop running, as it is under an
+# overseer, the copy tells of that to a callback.
+proc full_disk {what ch args} {
+    if {$what eq "write"} { error "no space left on device" }
+    if {$args eq "write"} { after 1 [list catch [list chan postevent $ch write]] }   ;# watch
+    return {initialize finalize watch write}
+}
+curl_answers 200 whole
+foreach pumping {0 1} {
+    cdp::pumpMode $pumping
+    set out [chan create write full_disk]
+    chan configure $out -buffering none -translation binary
+    set failed [catch {serialiser::Curl $link $out} why]
+    catch {close $out}
+    if {!$failed || ![string match "error writing *" $why]} { fail "a full disk, event loop $pumping: $failed $why" }
+}
+cdp::pumpMode 0
+foreach f [list [file join $stubs argv] [file join $logDir skill.log]] {
+    if {[string first SECRET [slurp $f]] >= 0} { fail "the link's signature is in [file tail $f]" }
+}
+foreach {url name why} {
+    https://elsewhere.example/a.mp3        x.mp3   "is not declared for probe.example"
+    https://evil.example?.files.example/a  x.mp3   "not a plain https link"
+    https://eu.files.example@evil.example/ x.mp3   "not a plain https link"
+    http://eu.files.example/a.mp3          x.mp3   "not a plain https link"
+    file:///etc/passwd                     x.mp3   "not a plain https link"
+    https://eu.files.example/\u00e9.mp3   x.mp3   "not a plain https link"
+    https://eu.files.example/a.mp3         ../x    "is not a bare file name"
+    https://eu.files.example/a.mp3         a/b     "is not a bare file name"
+    https://eu.files.example/a.mp3         .x      "is not a bare file name"
+} {
+    lassign [download $url $name] failed got
+    if {!$failed || [string first $why $got] < 0} { fail "download $url $name: $failed $got" }
+    if {[file exists [file join $stubs argv]]} { fail "download $url $name went to curl" }
+}
+# A recording's id is drawn from base64url, so it can start with either of these.
+curl_answers 200 third
+foreach name {_id.mp3 -id.mp3} {
+    lassign [download $link $name] failed got
+    if {$failed || [slurp $got] ne "third"} { fail "a name starting with [string index $name 0]: $got" }
+}
+serialiser::setLogDir ""
+set serialiser::DownloadHosts $priorHosts
+set ::env(PATH) $priorPath
+unset ::env(XDG_DATA_HOME)
+puts "PASS a download keeps its link to itself, and a skill to its site's hosts"
+
 # --- sitePacing: a site's folder declares its pacing in metadata.tcl, read as
 # --- data. The cases stand in a scratch tree; the last one reads every
 # --- metadata.tcl the real tree ships.

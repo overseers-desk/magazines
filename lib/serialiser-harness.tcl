@@ -214,6 +214,15 @@ variable serialiser::ViewBeforeFetch {
     }
 }
 
+# Where a site keeps the files it hands out by signed link, for the `download`
+# verb: skill folder -> globs on the URL's hostname. A link's host is seldom the
+# site's own, so it is declared here like a private endpoint, and a skill fetches
+# from its own site's entry alone. The verb runs outside the browser, so an open
+# one would let a skill reach any host.
+variable serialiser::DownloadHosts {
+    otter.ai {*.amazonaws.com}
+}
+
 # Pacing bounds (milliseconds) for the wire-touching verbs, owned by the harness
 # so a skill cannot pace itself faster. Each policed verb sleeps a base plus a
 # uniform random jitter before acting. Tunable per run via policy overrides.
@@ -339,6 +348,7 @@ proc serialiser::run {skillPath cdp skillArgs {site ""}} {
     set Cdp $cdp
     set Run [dict create \
         site [serialiser::SiteOf $site] \
+        skillSite [file tail [file dirname $skillPath]] \
         lastNavUrl "" \
         pages 0 \
         terminal "" \
@@ -470,7 +480,7 @@ proc serialiser::InjectIdentity {interp skillPath} {
 }
 
 proc serialiser::InjectVerbs {interp} {
-    foreach verb {nav dump eval api capture harvest veto type click key state emit dwell log} {
+    foreach verb {nav dump eval api capture harvest download veto type click key state emit dwell log} {
         $interp alias $verb serialiser::Call serialiser::Verb_$verb
     }
 }
@@ -687,6 +697,104 @@ proc serialiser::Refused {method url type} {
     if {$type eq "Document"} { dict set Run refused $url }
     serialiser::Log veto "refused method=$method url=[serialiser::LogUrl $url]"
     serialiser::Diag "  \[veto\] refused $method [serialiser::LogUrl $url]"
+}
+
+# download <url> <name>  -- fetch a file the site hands out by signed link, here
+# in the host rather than in the page, and return the path it was put at:
+# <name> under $XDG_DATA_HOME/magazines/<site>/ (default ~/.local/share), mode
+# 0600, in place of an earlier one. Whoever holds such a link holds the file, so
+# the link goes to curl on its stdin, where ps does not show it, and no log line,
+# error or result carries its query. Raises unless the whole file arrived.
+proc serialiser::Verb_download {url name} {
+    variable Run
+    variable DownloadHosts
+    set site [dict get $Run skillSite]
+    if {![regexp {^[A-Za-z0-9_-][A-Za-z0-9._-]*$} $name]} {
+        error "download: '$name' is not a bare file name"
+    }
+    # Printable ASCII but for the quote and the backslash, so the link is one plain
+    # word of curl's config.
+    if {![regexp {^https://([A-Za-z0-9.-]+)(:\d+)?/[]!#-[^-~]*$} $url -> host]} {
+        error "download: not a plain https link: [serialiser::LogUrl $url]"
+    }
+    set declared 0
+    if {[dict exists $DownloadHosts $site]} {
+        foreach glob [dict get $DownloadHosts $site] {
+            if {[string match -nocase $glob $host]} { set declared 1 }
+        }
+    }
+    if {!$declared} { error "download: $host is not declared for $site (serialiser::DownloadHosts)" }
+
+    set base [expr {[info exists ::env(XDG_DATA_HOME)] && $::env(XDG_DATA_HOME) ne ""
+        ? $::env(XDG_DATA_HOME) : [file join $::env(HOME) .local share]}]
+    set dir [file join $base magazines $site]
+    file mkdir $dir
+    # A download cut short by a kill leaves its part here; the PID in the name says
+    # whose it was.
+    foreach f [glob -nocomplain -directory $dir -type f *.part] {
+        if {[regexp {\.(\d+)\.part$} $f -> pid] && [catch {exec kill -0 $pid}]} { file delete $f }
+    }
+    set path [file join $dir $name]
+    set part $path.[pid].part
+    set out [open $part {WRONLY CREAT TRUNC} 0600]
+    chan configure $out -translation binary
+    try {
+        lassign [serialiser::Curl $url $out] exit status said
+        close $out
+        serialiser::Log download "status=$status exit=$exit url=[serialiser::LogUrl $url] file=$path"
+        if {$status ni {200 000 ""}} { error "download: HTTP $status from [serialiser::LogUrl $url]" }
+        # A 200 says the transfer began. Only curl's exit says it ended.
+        if {$exit != 0 || $status ne "200"} {
+            error "download: [serialiser::LogUrl $url] did not come whole ([string map [list $url [serialiser::LogUrl $url]] $said])"
+        }
+        file rename -force $part $path
+    } finally {
+        catch {close $out}
+        file delete $part
+    }
+    return $path
+}
+
+# Fetch $url with curl into the open channel $out; returns curl's exit status, the
+# HTTP status, and the first line curl said. The bytes come back over curl's stdout
+# rather than going to the file from curl, so a host that dies mid-transfer takes
+# curl with it: its next write has no reader. The wait is host-aware like Sleep's.
+# -q leaves out a ~/.curlrc, which could send curl on to a host nobody declared.
+proc serialiser::Curl {url out} {
+    variable SleepSeq
+    lassign [chan pipe] said saidW
+    set ch ""
+    try {
+        set ch [open [list | curl -q --config - 2>@ $saidW] r+]
+        close $saidW
+        set saidW ""
+        chan configure $ch -translation binary
+        # A transfer that stands still for a minute is given up; a long one is not.
+        puts $ch "url = \"$url\"\nproto = \"=https\"\nsilent\nshow-error\ngloboff"
+        puts $ch "connect-timeout = 30\nspeed-limit = 1\nspeed-time = 60"
+        puts $ch "write-out = \"%{stderr}\\n%{http_code}\""
+        chan close $ch write
+        if {!$::cdp::PumpMode} {
+            chan copy $ch $out
+        } else {
+            set wv [namespace current]::curlwait[incr SleepSeq]
+            chan copy $ch $out -command [list ::apply {{wv bytes {why ""}} { set $wv $why }} $wv]
+            vwait $wv
+            set why [set $wv]
+            unset -nocomplain $wv
+            if {$why ne ""} { error $why }
+        }
+        set exit 0
+        if {[catch {close $ch} err opts]} {
+            set code [dict get $opts -errorcode]
+            set exit [expr {[lindex $code 0] eq "CHILDSTATUS" ? [lindex $code 2] : 1}]
+        }
+        set ch ""
+        set lines [split [string trim [read $said]] \n]
+        return [list $exit [lindex $lines end] [lindex $lines 0]]
+    } finally {
+        foreach c [list $ch $saidW $said] { if {$c ne ""} { catch {close $c} } }
+    }
 }
 
 # type <text>  -- insert text into the focused element via Input.insertText.

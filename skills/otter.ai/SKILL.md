@@ -1,7 +1,7 @@
 ---
 name: otter.ai
-description: "Otter.ai recordings: list, rename, trash, fetch speaker-labelled transcripts, and download mp3 audio from a logged-in Otter account."
-argument-hint: <list | rename | trash | fetch>
+description: "Otter.ai recordings: list, rename, trash, fetch speaker-labelled transcripts, and save mp3 audio to disk from a logged-in Otter account."
+argument-hint: <list | rename | trash | fetch | audio>
 allowed-tools: Bash, Read
 ---
 
@@ -77,22 +77,20 @@ speaker-labelled turns: each segment's text grouped by speaker, named from the
 recording's speaker list, falling back to a diarisation label
 (`Speaker N`) when a segment has no assigned speaker.
 
-### 5. Fetch a recording's audio pointer
+### 5. Save a recording's audio
 
 ```bash
 browser-serialiser otter.ai/otter-cdp audio <otid>
 ```
 
-Returns `{"otid", "title", "created_at", "duration", "audio_format", "audio_url",
-"download_url"}`. `audio_url` is a presigned S3 URL for the recording's mp3,
-valid for about two days and needing no cookies, so the bytes are pulled with
-plain curl rather than through the browser:
+Saves the recording's mp3 to `$XDG_DATA_HOME/magazines/otter.ai/<otid>.mp3`
+(default `~/.local/share`), readable by its owner alone, in place of an earlier
+one. Returns `{"otid", "title", "created_at", "duration", "audio_format", "path",
+"download_url"}`, where `path` is that file. Otter's link to the mp3 opens the
+recording to anyone who has it, for about two days and with no login, so the
+harness downloads it and prints only the path.
 
-```bash
-curl -o meeting.mp3 "<audio_url>"
-```
-
-`audio_url` is null on a recording with no audio (`audio_enabled` false or
+`path` is null on a recording with no audio (`audio_enabled` false or
 retention-blocked); `download_url` (api.aisense.com) needs the Otter session and
 is returned only as a fallback pointer. Same `/forward/api/v1/speech` endpoint
 as `fetch`, so no new API surface.

@@ -105,6 +105,7 @@ with `dwell` instead.
 | `api` | `api <path> ?--params str? ?--site host? ?--headers {k v ...}?` | raw body string | A **declared** private fetch replayed from the page context (cookies + CSRF included). Allowed only when the last `nav` covered a page matching the site's view-before-fetch entry. Paced, size-bounded; a 429 backs off (capped) then goes terminal `rate-limited`; a 401 goes terminal `logged-out`; a 403 goes terminal `refused`, and the error it raises carries the status, the path and the start of the page's text. |
 | `capture` | `capture <navUrl> ?--seconds N? ?--match glob?` | list of `{url status body}` | The **primary** private-data path: navigate (paced), let the page issue its own API calls, harvest matching response bodies from the CDP network cache. View-before-fetch is intrinsic. |
 | `harvest` | `harvest ?--match glob?` | list of `{url status body}` | Collect matching bodies already buffered by a prior `capture`, without navigating again. |
+| `download` | `download <url> <name>` | local path | Save a file the site hands out by a signed link. The harness fetches it, outside the page, into `$XDG_DATA_HOME/magazines/<site>/<name>` (default `~/.local/share`), mode 0600, in place of an earlier one. Whoever holds such a link holds the file, so a skill passes the link here and emits the path. https only, from a host the harness declares for the site (`serialiser::DownloadHosts`). Raises unless the whole file arrived. |
 | `veto` | `veto <urlGlob>` | live veto list | Declare a URL the browser must never request (a mutation guard, e.g. mark-as-seen), to the end of the run. Declared before the run's first `nav`; the page the run was handed is left. It holds for all the page opens or starts, its frames, workers and new tabs included, for form posts, redirects and navigations, and for the skill's own `nav` and `api`. Pages load without the site's service worker meanwhile, as on a forced reload. Outside it are a WebSocket message and a page the site has Chromium load ahead of time (speculation rules). Raises when it comes after a `nav` or the browser does not confirm it, so past the call the guard is armed; a browser that lets go of it later ends the run as a fault. The run's page and the tabs it opened are left blank at the end, and the browser is held a few seconds more, which the next run waits out. The glob takes `*` and `?` only, and matches the whole URL. |
 | `type` | `type <text>` | "" | Insert text into the focused element (`Input.insertText`). Paced. |
 | `click` | `click <cssSelector>` | 1 or 0 | Click the first matching element in-page. Paced. |
@@ -116,7 +117,7 @@ with `dwell` instead.
 
 `capture`/`harvest` are one verb pair and `dwell`/`log` are documented together,
 so the surface reads as: `nav`, `dump`, `eval`, `api`, `capture`(+`harvest`),
-`veto`, `type`, `click`, `key`, `state`, `emit`, `dwell`(+`log`).
+`download`, `veto`, `type`, `click`, `key`, `state`, `emit`, `dwell`(+`log`).
 
 `nav`, `capture`, `eval`, `type`, `click` and `key` raise when the browser refuses the command they send, so a navigation or input that never happened ends the run as a fault rather than reading as done. `eval` makes one exception: Chrome's "Execution context was destroyed", which can follow a script that navigated and so did its work, returns "".
 
@@ -160,7 +161,7 @@ The standalone host appends one tab-separated line per event to
 `/var/local/log/browser-serialiser/skill.log` (override `BROWSER_SERIALISER_LOG_DIR`;
 best-effort, so an unwritable directory disables it rather than failing the run):
 `timestamp<TAB>pid<TAB>tag<TAB>data`, with tags `run` / `nav` / `capture` / `api`
-/ `backoff` / `terminal` / `end`. Each wire-touching line carries its jittered pace
+/ `download` / `veto` / `backoff` / `terminal` / `sweep` / `end`. Each wire-touching line carries its jittered pace
 (`pace=Nms`); `nav`/`capture` carry the requested and landing URLs (query stripped);
 `api` carries status and path; `terminal` carries the wall state and where it landed.
 This is host-side, not a skill capability: the harness writes it from the trusted

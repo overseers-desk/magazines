@@ -13,8 +13,10 @@
 #   browser-serialiser otter.ai/otter-cdp rename <otid> <new_title>
 #   browser-serialiser otter.ai/otter-cdp trash <otid>
 #   browser-serialiser otter.ai/otter-cdp fetch <otid>
+#   browser-serialiser otter.ai/otter-cdp audio <otid>
 #
-# fetch returns a recording's transcript from the /forward/api/v1/speech endpoint.
+# fetch returns a recording's transcript from the /forward/api/v1/speech endpoint,
+# and audio saves its mp3 from the link the same endpoint gives.
 # The legacy CDP-client path (main + cdp::connect) is retained for direct `tclsh`
 # runs.
 #
@@ -460,10 +462,11 @@ proc cmd_fetch {cdp argsd} {
     return [eval_js $cdp $js]
 }
 
-# Audio pointer for one recording: replays the speech fetch and returns the
-# response's audio fields. audio_url is a presigned S3 URL (mp3, ~2-day expiry)
-# that needs no cookies, so the caller pulls the bytes with curl outside the
-# browser; the bytes themselves never cross the CDP channel. audio_url is null
+# The recording's audio, saved on this machine: replays the speech fetch, hands
+# the mp3's link to the harness's `download` verb, and returns the response's
+# audio fields with `path`, where the file was put, in place of the link. The
+# link is a presigned S3 URL that needs no cookies for its ~2 days, so whoever
+# reads it has the recording: it goes no further than this proc. `path` is null
 # on a recording with no audio (audio_enabled false or retention-blocked).
 proc cmd_audio {cdp argsd} {
     set otid [dict get $argsd otid]
@@ -478,20 +481,30 @@ proc cmd_audio {cdp argsd} {
             if (!resp.ok) return JSON.stringify({error: 'speech fetch HTTP ' + resp.status});
             const data = await resp.json();
             const sp = (data && data.speech) || data;
-            return JSON.stringify({
+            return JSON.stringify([sp.audio_url || '', JSON.stringify({
                 otid: sp.otid,
                 title: sp.title,
                 created_at: sp.created_at,
                 duration: sp.duration,
                 audio_format: sp.audio_format || null,
-                audio_url: sp.audio_url || null,
+                path: '@PATH@',
                 download_url: sp.download_url || null
-            });
+            })]);
         } catch (e) { return JSON.stringify({error: String(e)}); }
     })()
     }
     set js [string map [list @OTID@ $otid] $js]
-    return [eval_js $cdp $js]
+    lassign [eval_js $cdp $js] kind doc
+    if {$kind ne "json" || [string index [string trimleft $doc] 0] ne "\["} { return [list $kind $doc] }
+    lassign [json::json2dict $doc] url fields
+    set path null
+    if {$url ne ""} {
+        if {[catch {download $url $otid.mp3} path]} {
+            return [list error "\{[json_str error]:[json_str $path]\}"]
+        }
+        set path [json_str $path]
+    }
+    return [list json [string map [list {"path":"@PATH@"} "\"path\":$path"] $fields]]
 }
 
 proc usage {} {
@@ -501,7 +514,6 @@ proc usage {} {
     puts stderr "  ... -- tclsh otter-cdp.tcl rename <otid> <new_title>"
     puts stderr "  ... -- tclsh otter-cdp.tcl trash <otid>"
     puts stderr "  ... -- tclsh otter-cdp.tcl fetch <otid>"
-    puts stderr "  ... -- tclsh otter-cdp.tcl audio <otid>"
 }
 
 # Parse argv into {command argsd}. argsd is a dict of the resolved options.
@@ -539,8 +551,8 @@ proc parse_args {argv} {
             return [list fetch [dict create otid [lindex $rest 0]]]
         }
         audio {
-            if {[llength $rest] < 1} { puts stderr "audio requires <otid>"; exit 2 }
-            return [list audio [dict create otid [lindex $rest 0]]]
+            puts stderr "audio runs under browser-serialiser: browser-serialiser otter.ai/otter-cdp audio <otid>"
+            exit 2
         }
         default {
             usage
@@ -572,7 +584,6 @@ proc main {argv} {
             rename            { set res [cmd_rename $cdp $argsd] }
             trash             { set res [cmd_trash $cdp $argsd] }
             fetch             { set res [cmd_fetch $cdp $argsd] }
-            audio             { set res [cmd_audio $cdp $argsd] }
         }
         lassign $res kind doc
         puts [json_pretty $doc]
