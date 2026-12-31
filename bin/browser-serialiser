@@ -34,9 +34,11 @@ exec "$(command -v tclsh9.0 || command -v tclsh)" "$0" "$@"
 #   lockfile across its own launches. (Lockfile /tmp/chromium.lock,
 #   --headless=new --remote-debugging-port on a random port, --user-data-dir=<profile>),
 #   polls /json for the page-target ws url, connects via the cdp module, runs the skill,
-#   and tears the browser down on every exit. Launch/teardown mirrors the overseer's
-#   ov::launch_chromium / ov::release (random port, ~40s cold-start poll budget for
-#   snap Chromium, kill by launch PID AND by debug port plus a Singleton sweep so
+#   and tears the browser down on every exit, one the run did not choose included: a guard
+#   process kills the browser of a run that was itself killed (browser_guard), and a launch
+#   first clears any an earlier run left (browser_sweep). Launch/teardown mirrors the
+#   overseer's ov::launch_chromium / ov::release (random port, ~40s cold-start poll budget
+#   for snap Chromium, kill by launch PID AND by debug port plus a Singleton sweep so
 #   renderer children never orphan and hold the profile).
 #
 # Exit codes: 0 ok; 64 bad usage; 65 skill error; 66 terminal wall (rate-limited,
@@ -373,12 +375,18 @@ proc lock_release {token} {
     }
 }
 
-# Launch headless Chromium on the real profile and return a dict {pid <p> wsurl
-# <u>}. Mirrors the overseer's ov::launch_chromium: about:blank so a page target
-# exists at once, UA/lang from config, the launch PID captured so teardown can
-# kill it directly. Snap Chromium's cold start can take many seconds, so the
-# /json poll allows up to ~40s. Raises if the endpoint never appears.
+# The browser this run launched, a dict {pid port userDataDir guard}, from the
+# moment its process exists until browser_teardown has killed it; empty otherwise.
+set ::Browser {}
+
+# Launch headless Chromium on the real profile and return the page target's ws
+# url. Mirrors the overseer's ov::launch_chromium: about:blank so a page target
+# exists at once, UA/lang from config. ::Browser is set as soon as the process
+# exists, so the caller's browser_teardown reaches it even when the endpoint
+# never appears. Snap Chromium's cold start can take many seconds, so the /json
+# poll allows up to ~40s. Raises if the endpoint never appears.
 proc browser_launch {binary userDataDir ua lang port} {
+    browser_sweep $userDataDir
     set cmd [list $binary \
         --user-data-dir=$userDataDir \
         --headless=new \
@@ -387,21 +395,76 @@ proc browser_launch {binary userDataDir ua lang port} {
         --window-size=1920,1080 --no-first-run --no-default-browser-check \
         about:blank]
     set pid [exec {*}$cmd >/dev/null 2>@1 &]
+    set ::Browser [dict create pid $pid port $port userDataDir $userDataDir guard ""]
+    dict set ::Browser guard [browser_guard $pid $port]
 
-    set wsUrl ""
     for {set i 0} {$i < 160} {incr i} {
         set wsUrl [browser_page_ws $port]
-        if {$wsUrl ne ""} break
+        if {$wsUrl ne ""} { return $wsUrl }
         after 250
     }
-    if {$wsUrl eq ""} {
-        # Kill by PID, then by the unique debug port as the belt for any child the
-        # main process left behind, before raising.
-        catch {exec kill -KILL $pid}
-        catch {exec pkill -KILL -f "remote-debugging-port=$port"}
-        error "CDP endpoint on port $port never came up" {} {SERIALISER_ENV 1}
+    error "CDP endpoint on port $port never came up" {} {SERIALISER_ENV 1}
+}
+
+# Tie the browser's life to this process's. The guard is a shell reading a pipe
+# whose other end only this process holds. browser_teardown writes it a line and
+# it goes; a run that is killed, by any signal, SIGKILL included, closes the pipe
+# with no line written, and the guard then kills the browser the run left. It
+# ignores the signals that reach a whole process group, so it outlives a run
+# killed that way, and holds no stream of the caller's.
+proc browser_guard {pid port} {
+    set script {
+        trap '' HUP INT TERM
+        read -r line && exit 0
+        kill -TERM "$1"; pkill -TERM -f "remote-debugging-port=$2"
+        sleep 1
+        kill -KILL "$1"; pkill -KILL -f "remote-debugging-port=$2"
     }
-    return [dict create pid $pid wsurl $wsUrl]
+    set ch [open [list | /bin/sh -c $script sh $pid $port >/dev/null 2>@1] w]
+    fconfigure $ch -buffering line
+    return $ch
+}
+
+# The PID in Chromium's SingletonLock, the symlink that names the browser holding
+# a user-data-dir as <host>-<pid>; "" when there is none.
+proc singleton_pid {userDataDir} {
+    if {[catch {file readlink [file join $userDataDir SingletonLock]} tgt]} { return "" }
+    set pid [lindex [split $tgt -] end]
+    return [expr {[string is integer -strict $pid] ? $pid : ""}]
+}
+
+# The PID of an agent's browser that holds $userDataDir with nothing driving it, or
+# "". The holder's command line says whose it is: an agent's carries --headless or
+# --remote-debugging-port, a window the person opened carries neither. Its parent
+# says whether it is still driven: whatever launched it stays its parent while it
+# lives, be it a run, an overseer or some other tool, and init adopts it after, or
+# the systemd of the session.
+proc browser_orphan {userDataDir} {
+    set pid [singleton_pid $userDataDir]
+    if {$pid eq "" || [catch {exec ps -ww -o args= -p $pid} args]} { return "" }
+    if {[string first " --user-data-dir=$userDataDir " "$args "] < 0} { return "" }
+    if {[string first " --headless" $args] < 0
+            && [string first " --remote-debugging-port" $args] < 0} { return "" }
+    if {[catch {
+        set parent [string trim [exec ps -o ppid= -p $pid]]
+        set name [file tail [string trim [exec ps -o comm= -p $parent]]]
+    }]} { return "" }
+    return [expr {$parent == 1 || $name eq "systemd" ? $pid : ""}]
+}
+
+# Clear a browser some earlier run left on the profile. While one is there a new
+# launch hands its command line to it and exits, so the debug port never opens.
+# Not while an overseer is up: what runs on the profile is then the overseer's.
+proc browser_sweep {userDataDir} {
+    set pid [browser_orphan $userDataDir]
+    if {$pid eq "" || [overseer_up]} return
+    serialiser::Log sweep "pid=$pid udd=$userDataDir"
+    puts stderr "browser-serialiser: clearing a browser an earlier run left on the profile (pid $pid)"
+    catch {exec kill -TERM $pid}
+    for {set i 0} {$i < 30 && [browser_orphan $userDataDir] eq $pid} {incr i} { after 100 }
+    if {[browser_orphan $userDataDir] eq $pid} { catch {exec kill -KILL $pid} }
+    after 200
+    singleton_sweep $userDataDir
 }
 
 # Read /json from the debug port and return the first page target's ws url, or
@@ -428,26 +491,36 @@ proc browser_page_ws {port} {
     return ""
 }
 
-# Tear down the browser, mirroring the overseer's ov::release: kill the launch
-# PID AND pkill by the unique --remote-debugging-port (the belt for any renderer
-# child the main process left behind, which carries --type=renderer not the port
-# flag), SIGTERM to flush then SIGKILL to be sure, then sweep stale Singleton
-# symlinks so the next launch is not blocked. Best-effort.
-proc browser_teardown {pid port userDataDir} {
+# Tear down the browser this run launched, if any, mirroring the overseer's
+# ov::release: kill the launch PID AND pkill by the unique --remote-debugging-port
+# (the belt for any renderer child the main process left behind, which carries
+# --type=renderer not the port flag), SIGTERM to flush then SIGKILL to be sure,
+# then sweep stale Singleton symlinks so the next launch is not blocked, and
+# last release the guard. Best-effort.
+proc browser_teardown {} {
+    if {$::Browser eq ""} return
+    dict with ::Browser {}
+    set ::Browser {}
     catch {exec kill -TERM $pid}
     catch {exec pkill -TERM -f "remote-debugging-port=$port"}
     after 400
     catch {exec kill -KILL $pid}
     catch {exec pkill -KILL -f "remote-debugging-port=$port"}
     after 200
-    if {$::tcl_platform(platform) eq "unix" && $::tcl_platform(os) eq "Linux"} {
-        foreach s {SingletonLock SingletonCookie SingletonSocket} {
-            set link [file join $userDataDir $s]
-            if {[catch {file readlink $link} tgt]} continue
-            set spid [lindex [split $tgt -] end]
-            if {[string is integer -strict $spid] && ![file exists /proc/$spid]} {
-                catch {file delete $link}
-            }
+    singleton_sweep $userDataDir
+    catch {puts $guard done}
+    catch {close $guard}
+}
+
+# Remove the Singleton symlinks a killed browser left pointing at a dead PID.
+proc singleton_sweep {userDataDir} {
+    if {$::tcl_platform(os) ne "Linux"} return
+    foreach s {SingletonLock SingletonCookie SingletonSocket} {
+        set link [file join $userDataDir $s]
+        if {[catch {file readlink $link} tgt]} continue
+        set spid [lindex [split $tgt -] end]
+        if {[string is integer -strict $spid] && ![file exists /proc/$spid]} {
+            catch {file delete $link}
         }
     }
 }
@@ -555,8 +628,6 @@ proc render_session {timeoutSecs cfg body {trayLabel ""} {handover ""} {host ""}
 
     set port [expr {10000 + int(rand()*40000)}]
     set lockToken ""
-    set launched 0
-    set launchPid ""
     set rc 0
     tray::init
     tray::waiting "queued for browser"
@@ -568,11 +639,7 @@ proc render_session {timeoutSecs cfg body {trayLabel ""} {handover ""} {host ""}
             puts [dict get $L out]
         } else {
             set lockToken [dict get $L token]
-            set br [browser_launch $binary $udd $ua $lang $port]
-            set launchPid [dict get $br pid]
-            set wsUrl [dict get $br wsurl]
-            set launched 1
-            set cdp [cdp::connect $wsUrl]
+            set cdp [cdp::connect [browser_launch $binary $udd $ua $lang $port]]
             tray::active $trayLabel
             try {
                 {*}$body $cdp
@@ -596,7 +663,7 @@ proc render_session {timeoutSecs cfg body {trayLabel ""} {handover ""} {host ""}
             set rc 65
         }
     }
-    if {$launched} { browser_teardown $launchPid $port $udd }
+    browser_teardown
     tray::done
     lock_release $lockToken
     return $rc
@@ -913,8 +980,6 @@ proc run_standalone {skillRef skillArgs} {
     # process from a failed run on one port never blocks the next launch.
     set port [expr {10000 + int(rand()*40000)}]
     set lockToken ""
-    set launched 0
-    set launchPid ""
     set rc 0
     set out ""
     serialiser::Log run "ref=$skillRef port=$port udd=$udd [serialiser::LogArgs $skillPath $skillArgs]"
@@ -929,11 +994,7 @@ proc run_standalone {skillRef skillArgs} {
             serialiser::Log run "ref=$skillRef handed over to overseer"
         } else {
             set lockToken [dict get $L token]
-            set br [browser_launch $binary $udd $ua $lang $port]
-            set launchPid [dict get $br pid]
-            set wsUrl [dict get $br wsurl]
-            set launched 1
-            set cdp [cdp::connect $wsUrl]
+            set cdp [cdp::connect [browser_launch $binary $udd $ua $lang $port]]
             tray::active $skillRef
             try {
                 set out [serialiser::run $skillPath $cdp $skillArgs]
@@ -978,7 +1039,7 @@ proc run_standalone {skillRef skillArgs} {
             set rc 65
         }
     }
-    if {$launched} { browser_teardown $launchPid $port $udd }
+    browser_teardown
     tray::done
     lock_release $lockToken
     serialiser::Log end "ref=$skillRef rc=$rc"
