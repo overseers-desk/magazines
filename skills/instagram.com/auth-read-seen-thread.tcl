@@ -27,23 +27,14 @@
 
 source [file join [file dirname [info script]] lib fetch-recent-posts.tcl]
 
-# Patterns identifying potential seen-mutation requests. Paused and never
-# released, so they cannot leave the browser; the script never navigates to a
-# thread page, so the React bundle should never fire one in our context anyway.
+# Patterns identifying potential seen-mutation requests. Refused in the browser,
+# so none leaves it; the script never navigates to a thread page, so the React
+# bundle should never fire one in our context anyway.
 set SEEN_BLOCK_PATTERNS {
     */seen/*
     */mark_seen*
     *item_seen*
     */items/*/seen*
-}
-
-proc enable_fetch_blocking {c} {
-    global SEEN_BLOCK_PATTERNS
-    set patterns {}
-    foreach p $SEEN_BLOCK_PATTERNS {
-        lappend patterns [dict create urlPattern $p requestStage Request]
-    }
-    $c cdp Fetch.enable [dict create patterns $patterns]
 }
 
 proc micros_to_iso {ts_micros} {
@@ -638,13 +629,15 @@ proc main {} {
     set c [cdp::connect]
     $c cdp Page.enable
 
-    # Arm defensive Fetch interception BEFORE the first navigation.
-    enable_fetch_blocking $c
+    # The defensive guard, armed BEFORE the first navigation.
+    source [file join [file dirname [info script]] .. .. lib veto.tcl]
+    veto::hold $c $::SEEN_BLOCK_PATTERNS
 
     ig::navigate_and_wait $c "https://www.instagram.com/" 4
 
     if {![ig::check_logged_in $c]} {
         puts [ig::render_flat [dict create error "Not logged in to Instagram. Log in via Chromium first."]]
+        veto::lift wait
         exit 1
     }
 
@@ -654,6 +647,7 @@ proc main {} {
         all-seen { set node [cmd_all_seen $c $limit] }
     }
     puts [ig::jenc $node]
+    veto::lift wait
     $c close
 }
 

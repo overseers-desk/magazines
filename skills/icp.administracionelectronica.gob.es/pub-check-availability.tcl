@@ -89,6 +89,9 @@ proc serialiser_run {skillArgs} {
         return
     }
     if {[catch {
+        # The steps that confirm and save an appointment, refused for the whole run.
+        veto "*acGrabarCita*"
+        veto "*acVerificarCita*"
         if {$office ne "each"} {
             set res [icp::result [icp::run $province $procedure $nie $name $nationality $office]]
         } else {
@@ -178,8 +181,6 @@ proc icp::province_page {province} {
 # One check: province, procedure, office ("any" for the site's "Cualquier
 # oficina", else an office code or name fragment), applicant, Solicitar Cita.
 proc icp::run {province procedure nie name nationality office} {
-    veto "*acGrabarCita*"
-    veto "*acVerificarCita*"
     set provName [icp::province_page $province]
     if {$office eq "any"} { set office 99 }
     set before [icp::step office-now {(function(){var s=document.getElementById("sede");return s?s.value:""})()}]

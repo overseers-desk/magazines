@@ -31,6 +31,7 @@
 
 package require json
 package require json::write
+source [file join [file dirname [file normalize [info script]]] veto.tcl]
 
 namespace eval serialiser {
     # Toolbox root (the directory holding bin/ and skills/), set by the caller
@@ -332,6 +333,9 @@ proc serialiser::run {skillPath cdp skillArgs {site ""}} {
     variable Cdp
     variable Run
     variable Root
+    # An earlier run's vetoes hold the browser for a moment after it, or longer where
+    # the run was cut off. They are not this run's.
+    veto::lift wait
     set Cdp $cdp
     set Run [dict create \
         site [serialiser::SiteOf $site] \
@@ -419,6 +423,10 @@ proc serialiser::run {skillPath cdp skillArgs {site ""}} {
         $interp eval [list serialiser_run $skillArgs]
     } finally {
         ::safe::interpDelete $interp
+        set lasted [veto::lift]
+    }
+    if {[dict exists $Run vetoes] && !$lasted} {
+        error "serialiser: the browser let go of the run's vetoes before the run ended"
     }
 
     if {[dict get $Run terminal] ne ""} {
@@ -463,8 +471,19 @@ proc serialiser::InjectIdentity {interp skillPath} {
 
 proc serialiser::InjectVerbs {interp} {
     foreach verb {nav dump eval api capture harvest veto type click key state emit dwell log} {
-        $interp alias $verb [list serialiser::Verb_$verb]
+        $interp alias $verb serialiser::Call serialiser::Verb_$verb
     }
+}
+
+# Every verb is reached through here, and a run whose vetoes the browser no longer
+# holds takes no further step: a skill behind a guard that is gone must not go on,
+# nor report that all went well.
+proc serialiser::Call {verb args} {
+    variable Run
+    if {[dict exists $Run vetoes] && ![veto::held]} {
+        error "serialiser: the browser no longer holds the run's vetoes"
+    }
+    tailcall $verb {*}$args
 }
 
 # ---------------------------------------------------------------------------
@@ -489,6 +508,7 @@ proc serialiser::Verb_nav {url args} {
     }
     set paced [serialiser::Pace nav]
     $Cdp cdp Page.enable
+    dict unset Run refused
     serialiser::Send Page.navigate [dict create url $url]
     serialiser::Sleep [expr {int($wait * 1000)}]
     set landing [serialiser::PageUrl]
@@ -638,13 +658,35 @@ proc serialiser::Verb_harvest {args} {
     return [serialiser::Harvest $match]
 }
 
-# veto <pattern>  -- declare a URL glob the harness must abort if the page tries
-# to fetch it (a mutation guard, e.g. mark-as-seen). Recorded for the run; the
-# Fetch interceptor fails any matching request. Returns the live veto list.
+# veto <pattern>  -- declare a URL glob the browser must never request (a mutation
+# guard, e.g. mark-as-seen). It holds to the end of the run, for whatever the page
+# opens or starts and for the skill's own nav and api alike; lib/veto.tcl says what
+# is outside it. Declared before the run's first nav, since a page already open is
+# not held; the one the run was handed is left. Raises when it comes too late or the
+# browser does not confirm it, so a skill that gets past the call has its guard.
+# Returns the live veto list.
 proc serialiser::Verb_veto {pattern} {
+    variable Cdp
     variable Run
-    dict lappend Run vetoes $pattern
-    return [dict get $Run vetoes]
+    set vetoes [expr {[dict exists $Run vetoes] ? [dict get $Run vetoes] : {}}]
+    if {$pattern in $vetoes} { return $vetoes }
+    if {[dict get $Run lastNavUrl] ne ""} {
+        error "veto: '$pattern' comes after the run's first nav, and a page already open is not held"
+    }
+    lappend vetoes $pattern
+    veto::hold $Cdp $vetoes serialiser::Refused
+    dict set Run vetoes $vetoes
+    return $vetoes
+}
+
+# Note a request a veto refused: the page tried what the skill declared it never
+# would, which whoever reads the run wants to know. A document refused is kept for
+# CheckAnswered, a page that did not come being one the run itself turned away.
+proc serialiser::Refused {method url type} {
+    variable Run
+    if {$type eq "Document"} { dict set Run refused $url }
+    serialiser::Log veto "refused method=$method url=[serialiser::LogUrl $url]"
+    serialiser::Diag "  \[veto\] refused $method [serialiser::LogUrl $url]"
 }
 
 # type <text>  -- insert text into the focused element via Input.insertText.
@@ -915,8 +957,12 @@ proc serialiser::SiteOf {input} {
 # verb raises an ordinary error the skill may catch, and the run carries on
 # with what it has already read.
 proc serialiser::CheckAnswered {url what} {
+    variable Run
     if {![string match chrome-error://* $url]} { return }
     serialiser::Log $what "no-page at=[serialiser::LogUrl $url]"
+    if {[dict exists $Run refused]} {
+        error "serialiser: $what got no page (the run vetoed [serialiser::LogUrl [dict get $Run refused]])"
+    }
     error "serialiser: $what got no page (the site answered with an error, or not at all)"
 }
 

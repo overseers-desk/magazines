@@ -13,10 +13,10 @@
 # or any is_seen=true/seen-mutation call must be a separate script,
 # not an addition here. The "noninvasive" word in this filename is load-bearing.
 #
-# Seen-mutation requests are intercepted at the CDP Fetch domain (armed before
-# the first navigation) for the patterns below: a matching request is paused and
-# never released, so it cannot leave the browser. The inbox-metadata endpoint
-# this script calls does not match those patterns and is itself read-only.
+# Seen-mutation requests are refused in the browser for the patterns below, from
+# before the first navigation (lib/veto.tcl), so none leaves it. The
+# inbox-metadata endpoint this script calls does not match those patterns and is
+# itself read-only.
 #
 # Invoked by reference through the serialiser (see SKILL.md §5):
 #     browser-serialiser instagram.com/auth-inbox-noninvasive list
@@ -34,19 +34,6 @@ set SEEN_BLOCK_PATTERNS {
     */mark_seen*
     *item_seen*
     *direct_thread*
-}
-
-# Arm CDP Fetch interception for the seen-mutation URL patterns. A matching
-# request is paused at the Request stage and never continued, so it never
-# leaves the browser. (Non-matching traffic, including the inbox-metadata fetch,
-# is not intercepted.)
-proc enable_fetch_blocking {c} {
-    global SEEN_BLOCK_PATTERNS
-    set patterns {}
-    foreach p $SEEN_BLOCK_PATTERNS {
-        lappend patterns [dict create urlPattern $p requestStage Request]
-    }
-    $c cdp Fetch.enable [dict create patterns $patterns]
 }
 
 proc micros_to_iso {ts_micros} {
@@ -505,14 +492,16 @@ proc main {} {
     set c [cdp::connect]
     $c cdp Page.enable
 
-    # Arm Fetch blocking BEFORE any navigation so mutations are caught even if
-    # they fire during page load.
-    enable_fetch_blocking $c
+    # Armed BEFORE any navigation so mutations are caught even if they fire
+    # during page load.
+    source [file join [file dirname [info script]] .. .. lib veto.tcl]
+    veto::hold $c $::SEEN_BLOCK_PATTERNS
 
     ig::navigate_and_wait $c "https://www.instagram.com/" 5
 
     if {![ig::check_logged_in $c]} {
         puts [ig::render_flat [dict create error "Not logged in to Instagram. Log in via a Chrome-compatible browser first."]]
+        veto::lift wait
         exit 1
     }
 
@@ -542,6 +531,7 @@ proc main {} {
             puts [ig::render_flat [dict create error "Unknown command: $command"]]
         }
     }
+    veto::lift wait
     $c close
 }
 
