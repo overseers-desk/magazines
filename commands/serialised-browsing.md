@@ -44,7 +44,7 @@ So it is safe to start a run while no overseer is up, and safe for an overseer t
 
 ## Exit codes
 
-`0` result emitted. `64` usage, a ref that names no skill included. `65` skill error, and every delegation failure with no code of its own (connect, non-200, closed stream, 90 s of frame silence, an overseer-side skill fault). `66` terminal wall other than a missing session (rate-limited, refused, off-site). `75` lock-wait timeout. `77` no session: logged out or checkpoint, per SESSION-CONTRACT.md. `78` environment: no Chromium, CDP endpoint never up, config missing.
+`0` result emitted. `64` usage, a ref that names no skill included. `65` skill error, and every delegation failure with no code of its own (connect, non-200, closed stream, 90 s of frame silence, an overseer-side skill fault). `66` terminal wall other than a missing session (rate-limited, refused, off-site). `75` lock-wait timeout. `77` no session: logged out or checkpoint, per SESSION-CONTRACT.md. `78` environment: no Chromium, CDP endpoint never up, config missing, the desktop keyring locked or out of reach.
 
 ## Do not blame the user's browser
 
@@ -53,6 +53,7 @@ The serialiser holds a single-browser lock and the overseer runs a watchdog; bot
 ## Prerequisites
 
 - `[browser] user_agent` set in `$HOME/.config/magazines/config.ini` (see `${CLAUDE_PLUGIN_ROOT}/config.ini.example`); the serialiser sends it so the fetch fingerprint matches the logged-in session. Run the command without checking for it first: the serialiser reads the key at launch and, when it is absent, exits 78 naming the key. The file also holds site credentials, so a caller leaves it unopened.
+- On Linux, the desktop keyring unlocked and reachable, when the profile's cookies are encrypted with its key. A Chromium that cannot get the key deletes every cookie it cannot read, so the serialiser asks first and exits 78 rather than launch one. A run started over ssh or from cron, outside the desktop session, commonly has no keyring to reach. Only the person at the machine can unlock it: pass the message on rather than retry.
 - A logged-in Chromium session for any site that needs one. A dump that comes back as a sign-in page means the profile is wrong or another Chromium holds the lock; investigate the plumbing rather than asking the user to log in again, since they are usually already logged in.
 
 ## References

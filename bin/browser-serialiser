@@ -44,7 +44,7 @@ exec "$(command -v tclsh9.0 || command -v tclsh)" "$0" "$@"
 # Exit codes: 0 ok; 64 bad usage; 65 skill error; 66 terminal wall (rate-limited,
 #   off-site); 75 lock-wait timeout; 77 no session (logged-out / checkpoint, see
 #   SESSION-CONTRACT.md); 78 environment (no Chromium, CDP endpoint never came
-#   up, config missing).
+#   up, config missing, a keyring without which the launch would delete sign-ins).
 
 package require json
 package require json::write
@@ -384,9 +384,11 @@ set ::Browser {}
 # exists at once, UA/lang from config. ::Browser is set as soon as the process
 # exists, so the caller's browser_teardown reaches it even when the endpoint
 # never appears. Snap Chromium's cold start can take many seconds, so the /json
-# poll allows up to ~40s. Raises if the endpoint never appears.
+# poll allows up to ~40s. Raises if the endpoint never appears, or if the launch
+# would cost the profile its sign-ins.
 proc browser_launch {binary userDataDir ua lang port} {
     browser_sweep $userDataDir
+    keyring_check $userDataDir
     set cmd [list $binary \
         --user-data-dir=$userDataDir \
         --headless=new \
@@ -465,6 +467,96 @@ proc browser_sweep {userDataDir} {
     if {[browser_orphan $userDataDir] eq $pid} { catch {exec kill -KILL $pid} }
     after 200
     singleton_sweep $userDataDir
+}
+
+# Refuse a launch that would sign the profile out of every site. On Linux
+# Chromium encrypts its cookies with a key the desktop's keyring holds. One that
+# cannot get the key (the keyring is locked, or the run has no session bus, as
+# over ssh or from cron) drops every cookie it cannot read and says nothing: the
+# page comes back signed out and the sign-ins are gone from disk. A profile with
+# no such cookie has nothing to lose and is launched without asking. Seen with
+# Chromium 159, 2026-12-31.
+proc keyring_check {userDataDir} {
+    if {$::tcl_platform(os) ne "Linux"} return
+    # KDE keeps the key in KWallet, which this does not know how to ask.
+    if {[info exists ::env(XDG_CURRENT_DESKTOP)]
+            && [string match -nocase *KDE* $::env(XDG_CURRENT_DESKTOP)]} return
+    if {![keyring_cookies $userDataDir]} return
+    set fault [keyring_fault]
+    if {$fault eq ""} return
+    error "the desktop keyring $fault. Launching Chromium now would delete every sign-in this profile holds, so nothing was launched. Unlock the keyring (sign in to the desktop, or open Passwords and Keys) and run from that session." \
+        {} {SERIALISER_ENV 1}
+}
+
+# True when a profile this launch would load holds a cookie encrypted with a key
+# from the keyring. Chromium loads the profiles that Local State names as last
+# used and last active, and leaves the jars of the others alone. It tags each
+# value with its scheme: v10 is the key built into the browser, readable
+# anywhere, and any other tag needs the keyring. A Local State that cannot be read
+# puts every profile in question, and a jar that cannot be counts as holding such a
+# cookie. With no python3 to read a jar with, its bytes are searched for one: the
+# tag, a value in blocks of 16, and the slash its path starts with.
+proc keyring_cookies {userDataDir} {
+    set script {
+import glob, json, os, sqlite3, sys, urllib.parse
+root = sys.argv[1]
+try:
+    with open(os.path.join(root, "Local State"), encoding="utf-8") as f:
+        state = json.load(f)["profile"]
+    dirs = [os.path.join(root, name) for name in
+            {state.get("last_used") or "Default", *state.get("last_active_profiles", [])}]
+except (OSError, ValueError, KeyError):
+    dirs = glob.glob(os.path.join(glob.escape(root), "*"))
+for jar in [os.path.join(d, *at) for d in dirs for at in (["Cookies"], ["Network", "Cookies"])]:
+    if not os.path.isfile(jar):
+        continue
+    db = sqlite3.connect("file:%s?mode=ro&immutable=1" % urllib.parse.quote(jar), uri=True)
+    if db.execute("select 1 from cookies where length(encrypted_value) > 0"
+                  " and substr(encrypted_value, 1, 3) <> x'763130' limit 1").fetchone():
+        print("keyring"); break
+else:
+    print("none")
+}
+    if {![file isdirectory $userDataDir]} { return 0 }
+    if {[browser_which python3] ne ""} {
+        return [expr {[catch {exec python3 -I -c $script $userDataDir 2>@1} out] || $out ne "none"}]
+    }
+    foreach jar [glob -nocomplain -directory $userDataDir -type f */Cookies */Network/Cookies] {
+        if {[catch {
+            set ch [open $jar rb]
+            set bytes [read $ch]
+            close $ch
+        }]} { return 1 }
+        foreach at [regexp -all -inline -indices {v1[12]} $bytes] {
+            for {set end [expr {[lindex $at 1] + 17}]} {$end < [lindex $at 1] + 200} {incr end 16} {
+                if {[string index $bytes $end] eq "/"} { return 1 }
+            }
+        }
+    }
+    return 0
+}
+
+# What stands between this process and the keyring's key, or "" when nothing
+# does. Chromium asks over this process's session bus, so the question is put
+# there too: is the default collection unlocked. That the service answers at all
+# proves nothing, since a locked keyring still owns its name on the bus.
+proc keyring_fault {} {
+    set at /org/freedesktop/secrets/aliases/default
+    set of org.freedesktop.Secret.Collection
+    set get org.freedesktop.DBus.Properties.Get
+    foreach cmd [list \
+        [list gdbus call --session --timeout 5 --dest org.freedesktop.secrets --object-path $at --method $get $of Locked] \
+        [list busctl --user --timeout=5 get-property org.freedesktop.secrets $at $of Locked] \
+        [list dbus-send --session --print-reply --reply-timeout=5000 --dest=org.freedesktop.secrets $at $get string:$of string:Locked] \
+    ] {
+        if {[browser_which [lindex $cmd 0]] eq ""} continue
+        if {[catch {exec {*}$cmd 2>@1} out]} {
+            return "cannot be reached from here ([string trim [lindex [split $out \n] 0]])"
+        }
+        if {[regexp {\mfalse\M} $out]} { return "" }
+        return "is locked"
+    }
+    return "cannot be asked (none of gdbus, busctl and dbus-send is installed)"
 }
 
 # Read /json from the debug port and return the first page target's ws url, or

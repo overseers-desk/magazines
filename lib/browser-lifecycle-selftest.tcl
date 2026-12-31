@@ -4,8 +4,8 @@
 # runs on rather than on whatever `tclsh` happens to point at \
 exec "$(command -v tclsh9.0 || command -v tclsh)" "$0" "$@"
 # browser-lifecycle-selftest.tcl - offline check that a run never leaves its
-# browser on the profile, however the run ends, and that a launch clears one an
-# earlier run left.
+# browser on the profile, however the run ends, that a launch clears one an
+# earlier run left, and that no launch costs the profile its sign-ins.
 #
 # No browser: a shell script that only waits stands in for Chromium. ps shows it
 # under the command line it was started with, which is all the serialiser goes by.
@@ -158,6 +158,96 @@ set overseer 1
 browser_sweep $udd
 if {![alive $theirs]} { fail "the sweep killed a browser an overseer may own" }
 puts "PASS the sweep leaves a person's window, a driven browser and an overseer's alone"
+
+# --- a launch that could not read the profile's cookies is refused, since
+# --- Chromium deletes what it cannot read. A script stands in for gdbus and
+# --- answers as the real one did for each state of a real keyring.
+set overseer 0
+set ::env(XDG_CURRENT_DESKTOP) GNOME
+set bin [file join $dir bin]
+file mkdir $bin
+set ::env(PATH) $bin:$::env(PATH)
+proc keyring {status answer} {
+    set f [file join $::bin gdbus]
+    set ch [open $f w]
+    puts $ch "#!/bin/sh\necho \"$answer\"\nexit $status"
+    close $ch
+    file attributes $f -permissions 0755
+}
+# A profile whose jar holds one cookie under each of $tags; none, no jar.
+proc profile {name tags} {
+    set udd [file join $::dir $name]
+    file mkdir [file join $udd "Profile 2"]
+    if {[llength $tags]} {
+        exec python3 -I -c {
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("create table cookies (name text, encrypted_value blob, path text)")
+for tag in sys.argv[2:]:
+    # A keyring's value is the tag and blocks of 16; `chance` is some other scheme's,
+    # with the tag's three letters somewhere in it.
+    value = {"plain": b"", "chance": b"v10" + bytes(16) + b"v11" + bytes(29)}.get(tag, tag.encode() + bytes(range(128, 176)))
+    db.execute("insert into cookies values (?, ?, '/')", (tag, value))
+db.commit()
+} [file join $udd "Profile 2" Cookies] {*}$tags
+    }
+    return $udd
+}
+# 1 when a launch on $udd goes ahead, else the message it was refused with.
+proc launches {udd} {
+    if {[catch {browser_launch $::stub $udd UA en [port 8]} msg opts]} {
+        if {$::Browser ne ""} { fail "a refused launch started a browser" }
+        if {[dict get $opts -errorcode] ne {SERIALISER_ENV 1}} { fail "a refused launch: [dict get $opts -errorcode] $msg" }
+        return $msg
+    }
+    browser_teardown
+    return 1
+}
+set held  [profile held  {v10 v11 plain}]
+set newer [profile newer {v12}]
+set plain [profile plain {v10 plain chance}]
+set empty [profile empty {}]
+
+keyring 0 "(<false>,)"
+if {[launches $held] ne "1"} { fail "an unlocked keyring: [launches $held]" }
+keyring 0 "(<true>,)"
+foreach udd [list $held $newer] {
+    if {![string match "the desktop keyring is locked. *would delete every sign-in*" [launches $udd]]} {
+        fail "a locked keyring under [file tail $udd]: [launches $udd]"
+    }
+}
+foreach udd [list $plain $empty] {
+    if {[launches $udd] ne "1"} { fail "a profile with nothing to lose ([file tail $udd]): [launches $udd]" }
+}
+# Chromium loads the profiles Local State names, so only their jars count. The
+# jar here is in Profile 2.
+foreach {state want} {
+    {{"profile":{"last_used":"Default","last_active_profiles":["Default"]}}}    1
+    {{"profile":{"last_used":"Profile 2"}}}                                     0
+    {{"profile":{"last_used":"Default","last_active_profiles":["Profile 2"]}}}  0
+    {{"profile":{}}}                                                            1
+    {not json}                                                                  0
+} {
+    set ch [open [file join $held "Local State"] w]
+    puts $ch $state
+    close $ch
+    if {([launches $held] eq "1") != $want} { fail "a locked keyring under Local State $state: [launches $held]" }
+}
+keyring 1 "Error connecting: no session bus"
+if {![string match "*cannot be reached from here (Error connecting: no session bus)*" [launches $held]]} {
+    fail "no session bus: [launches $held]"
+}
+# With no python3 the jar's bytes answer, and a machine that never had a keyring
+# is not turned away.
+rename browser_which real_which
+proc browser_which {names} { return [expr {$names eq "python3" ? "" : [real_which $names]}] }
+if {[launches $plain] ne "1"} { fail "no python3, nothing to lose: [launches $plain]" }
+if {[launches $held] eq "1"} { fail "no python3, a keyring cookie: launched" }
+rename browser_which {}
+rename real_which browser_which
+set ::env(XDG_CURRENT_DESKTOP) KDE
+if {[launches $held] ne "1"} { fail "KDE, whose wallet is not asked: [launches $held]" }
+puts "PASS a launch that would delete the profile's sign-ins is refused, and no other"
 
 reap
 file delete -force $dir
