@@ -78,6 +78,7 @@ tests different behaviour from the one the harness has.
 
     ./lib/serialiser-harness-selftest.tcl
     ./lib/browser-lifecycle-selftest.tcl
+    ./lib/overseer-delegation-selftest.tcl
     ./lib/session-contract-selftest.tcl
     ./lib/cdp-client-selftest.tcl
 

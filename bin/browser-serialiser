@@ -745,6 +745,11 @@ proc overseer_stream_line {line} {
     }
     if {$line eq ""} return
     overseer_wd_reset
+    # The socket is read as bytes, which keeps the ndjson framing exact, and a
+    # frame becomes text here, before it is parsed. Decoding a value after the
+    # parse reads each character a JSON escape stood for as a byte: a result
+    # holding \u0085 raised, and an accent in a fault's detail came out mangled.
+    set line [encoding convertfrom -profile replace utf-8 $line]
     if {[catch {json::json2dict $line} obj]} { return }
     if {[dict exists $obj type]} { overseer_hold $obj; return }
     set ::ovsd(env) $obj
@@ -774,7 +779,9 @@ proc overseer_hold {obj} {
 
 # The run cannot proceed without a person at the browser: $site is signed out
 # (logged-out) or challenging this browser (checkpoint). Notify, then exit 77.
-proc die_no_session {site kind} {
+# $detail is what the overseer said of a site it holds signed out, such as since
+# when and which work still runs.
+proc die_no_session {site kind {detail ""}} {
     if {$kind eq "checkpoint"} {
         tray::notify "Browser skill stopped" \
             "$site served a challenge. Open it in Chromium and clear it."
@@ -783,7 +790,7 @@ proc die_no_session {site kind} {
     tray::notify "Browser skill stopped" \
         "Log in to $site in Chromium, then retry."
     set who [expected_account $site]
-    die 77 "session missing: $site[expr {$who ne "" ? ", expected $who" : ""}]"
+    die 77 "session missing: $site[expr {$who ne "" ? ", expected $who" : ""}][expr {$detail ne "" ? " ($detail)" : ""}]"
 }
 
 # Try to run the skill via the overseer broker. Returns {delegated 1 result <emit>}
@@ -841,8 +848,9 @@ proc serialiser_delegate {skillRef skillArgs} {
         set shape [expr {[dict exists $f shape] ? [dict get $f shape] : "skill"}]
         set detail [expr {[dict exists $f detail] ? [dict get $f detail] : ""}]
         # The overseer names the fault's kind; each kind keeps its documented exit
-        # code, so a caller can tell a browser that never came up (78) or a
-        # signed-out site (77) from the skill's own error (65).
+        # code, so a caller can tell a browser that never came up (78), a
+        # signed-out site (77) or a ref that names no skill (64) from the skill's
+        # own error (65). A kind with no code of its own is named in the line.
         switch -- $shape {
             terminal {
                 if {$detail in {logged-out checkpoint}} {
@@ -850,18 +858,14 @@ proc serialiser_delegate {skillRef skillArgs} {
                 }
                 die 66 "terminal $detail"
             }
-            signed-out { die_no_session [file dirname $skillRef] logged-out }
+            signed-out { die_no_session [file dirname $skillRef] logged-out $detail }
             launch     { die 78 "browser launch failed: $detail" }
+            no-skill   { die 64 "overseer no-skill fault: $detail" }
         }
-        die 65 "overseer skill fault: $detail"
+        die 65 "overseer $shape fault: $detail"
     }
-    # The frame socket is read with -translation binary, which is what keeps the
-    # ndjson framing byte-exact, so the result arrives as undecoded bytes. stdout
-    # is a utf-8 channel, so printing it undecoded re-encodes every byte and turns
-    # an apostrophe or an emoji into mojibake. Decode at the point the bytes stop
-    # being a frame and become text.
     set result [expr {[dict exists $resp result] ? [dict get $resp result] : ""}]
-    return [dict create delegated 1 result [encoding convertfrom utf-8 $result]]
+    return [dict create delegated 1 result [serialiser::FoldSurrogates $result]]
 }
 
 # Dump a URL's rendered DOM via the overseer broker when it is up: the dump
@@ -959,7 +963,7 @@ proc args_to_json {skillArgs} {
 
 proc run_standalone {skillRef skillArgs} {
     serialiser::setLogDir [log_dir]
-    set skillPath [serialiser::resolveSkill $skillRef]
+    if {[catch {serialiser::resolveSkill $skillRef} skillPath]} { die 64 $skillPath }
     set pacing [declared_pacing [lindex [file split $skillRef] 0]]
 
     set ua [config_get browser user_agent]

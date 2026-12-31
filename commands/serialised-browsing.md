@@ -44,7 +44,7 @@ So it is safe to start a run while no overseer is up, and safe for an overseer t
 
 ## Exit codes
 
-`0` result emitted. `64` usage. `65` skill error, and every delegation failure (connect, non-200, closed stream, 90 s of frame silence, an overseer-side skill fault). `66` terminal wall other than a missing session (rate-limited, refused, off-site). `75` lock-wait timeout. `77` no session: logged out or checkpoint, per SESSION-CONTRACT.md. `78` environment: no Chromium, CDP endpoint never up, config missing.
+`0` result emitted. `64` usage, a ref that names no skill included. `65` skill error, and every delegation failure with no code of its own (connect, non-200, closed stream, 90 s of frame silence, an overseer-side skill fault). `66` terminal wall other than a missing session (rate-limited, refused, off-site). `75` lock-wait timeout. `77` no session: logged out or checkpoint, per SESSION-CONTRACT.md. `78` environment: no Chromium, CDP endpoint never up, config missing.
 
 ## Do not blame the user's browser
 
